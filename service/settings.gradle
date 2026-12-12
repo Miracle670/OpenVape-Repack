@@ -1,0 +1,26 @@
+// 独立服务端是一个「嵌套构建」：它有自己的 settings / build 脚本，
+// 与根工程互不影响。根工程把 gg/vape/service 编译进 1.8.9 注入载荷
+// （netty 4.0.23 + Java 8），这里则用 netty 4.1.118 + Java 17 打成
+// 可直接 `java -jar` 运行的单文件 jar。
+//
+// 用法（仓库根目录）： gradlew.bat -p service fatJar
+
+pluginManagement {
+    repositories {
+        maven { name = 'AliyunGradlePlugin'; url = 'https://maven.aliyun.com/repository/gradle-plugin' }
+        maven { name = 'AliyunPublic'; url = 'https://maven.aliyun.com/repository/public' }
+        maven { name = 'HuaweiMirror'; url = 'https://repo.huaweicloud.com/repository/maven/' }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        maven { name = 'AliyunPublic'; url = 'https://maven.aliyun.com/repository/public' }
+        maven { name = 'HuaweiMirror'; url = 'https://repo.huaweicloud.com/repository/maven/' }
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'vape421-service'

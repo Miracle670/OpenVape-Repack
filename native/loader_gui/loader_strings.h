@@ -57,6 +57,22 @@ enum class Ls {
     SettingsLabel,
     AutoInjectHint,
 
+    // connection mode (minecraft selection page footer)
+    ConnectionModeLabel,
+    ConnectionLocal,
+    ConnectionRemote,
+    RemotePanelTitle,
+    RemoteAccount,
+    RemoteAddress,
+    RemoteHttpPort,
+    RemoteZeusPort,
+    RemoteVerify,
+    RemoteVerifying,
+    RemoteVerified,
+    RemoteUnreachable,
+    RemoteInvalidAddress,
+    RemoteRequired,
+
     // loading page
     Stage,
     StageTakingLong,

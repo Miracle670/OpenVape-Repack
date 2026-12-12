@@ -40,6 +40,7 @@ Vape 4.21 的 Java 层与 Windows x64 原生桥接层研究性恢复工程，附
 | 文件 | 说明 |
 | --- | --- |
 | `Vape-v4.21.*.exe` | GUI 单文件加载器（内嵌完整 DLL 与 Java 载荷 + 图标） |
+| `Vape-v4.21.*-Service.jar` | 独立进程版服务端（REST + Zeus，自包含，`java -jar` 直接运行） |
 
 **可选外部 DLL**：exe 旁放置 `Vape-v4.21Native.dll` 时**优先加载外部 DLL**（便于自行替换/更新原生层）；无外部 DLL 时自动解压内嵌版本，免附带文件。
 
@@ -48,6 +49,8 @@ Vape 4.21 的 Java 层与 Windows x64 原生桥接层研究性恢复工程，附
 - 双击运行 → GUI 界面（窗口标题「Vape v4」），直接选择 Minecraft 进程注入，无需登录
 - 命令行注入器：`Vape-v4.21.*.exe -nogui [pid]` —— 不带 pid 弹出进程选择器，带 pid 直接注入
 - 注入完成后游戏中按 右Shift（默认）打开功能界面
+- 多台机器共享账号 / 好友 / 小队数据时，单独启动 `Vape-v4.21.*-Service.jar`
+  并在加载器里切换到「自建服务端」，见 [自建服务端](#自建服务端独立进程--多机共享)
 
 ## 构建
 
@@ -60,6 +63,19 @@ Vape 4.21 的 Java 层与 Windows x64 原生桥接层研究性恢复工程，附
 
 两条都跑在 `windows-latest`，MSVC v143 + CMake + Windows SDK 由镜像自带；
 JDK 17 负责 Gradle 与 Java 载荷，JDK 8 只提供原生层的 JNI / JVMTI 头。
+
+两条工作流在构建注入包的同时，还会用嵌套构建（`service/`，独立的 settings 与 build 脚本）
+额外产出 `Vape-v<版本>-Service.jar`：`build.yml` 挂在 artifact `vape-service` 里，
+`release.yml` 直接作为 Release 资产发布。
+
+**独立服务端**可以单独构建（不需要 MSVC / CMake）：
+
+```powershell
+.\gradlew.bat -p service fatJar
+```
+
+产物在 `service/build/libs/`。它只编译 `gg/vape/service/**`，源码仍取自 `src/main/java`，
+用 netty 4.1.118 + gson 2.11.0 打成自包含 jar；注入载荷那边不受影响（仍是 netty 4.0.23 + Java 8）。
 
 **本地 MSVC + CMake**：见 [`native/README.md`](native/README.md)。
 
@@ -287,6 +303,128 @@ VapeService 在游戏内自动启动，默认监听 `127.0.0.1:8080`（HTTP）�
 客户端侧已有 `VAPE_ONLINE_BASE_URL` / `VAPE_ZEUS_ADDRESS` 覆盖服务地址，与上述变量配合
 可实现局域网多端互联。
 
+上表描述的是**进程内模式**：服务随游戏一起启动，只有本机能用，端口冲突会自动向后试探。
+
+要让多台机器共用同一份账号库，改用**独立进程模式**——单独跑一个服务端进程，
+所有客户端连它。完整步骤见 [自建服务端](#自建服务端独立进程--多机共享)。
+
+## 自建服务端（独立进程 / 多机共享）
+
+默认的 VapeService 跑在游戏进程内，只服务于本机。把服务端拎出来单独运行后，多台机器
+（或同一台机器的多个客户端）可以共用同一份账号、好友、小队与公共配置。
+
+### 1. 拿到 jar
+
+- Release 资产里的 `Vape-v<版本>-Service.jar`
+- 或自己构建（不需要 MSVC / CMake）：`.\gradlew.bat -p service fatJar`，产物在 `service/build/libs/`
+
+jar 是 Java 17 字节码，自包含（netty 4.1.118 + gson 已打进去），运行时除 JDK 外无依赖。
+JDK 17 / 21 / 25 都能跑；JDK 8 会报 `UnsupportedClassVersionError`。
+在 JDK 24+ 上启动会打印几条 `sun.misc.Unsafe::allocateMemory` 警告，不影响功能。
+
+### 2. 启动
+
+```bash
+# 单端口（推荐）：REST 与 Zeus 都在 8080，只需对外开放一个口
+java -jar Vape-v4.21.63-Service.jar --http-port 8080 --zeus-port 8080
+
+# 双端口（与进程内模式的默认布局一致）
+java -jar Vape-v4.21.63-Service.jar
+java -jar Vape-v4.21.63-Service.jar --http-port 9080 --zeus-port 9091
+```
+
+| 参数 | 等价环境变量 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--bind-address` | `VAPE_BIND_ADDRESS` | `127.0.0.1` | 绑定地址。对外提供服务必须改 `0.0.0.0` |
+| `--http-port` | `VAPE_HTTP_PORT` | `8080` | REST / 登录端口 |
+| `--zeus-port` | `VAPE_ZEUS_PORT` | `8091` | Zeus 长连接端口。**与 HTTP 端口相同即启用单端口模式** |
+| `--data-file` | `VAPE_DATA_FILE` | `data/vape-service.json` | 账号与配置数据，相对**当前工作目录** |
+
+- 支持 `--opt value` 和 `--opt=value` 两种写法，命令行优先于环境变量
+- `--help` 打印用法
+- 启动成功的标志（没有这一行就是失败，会直接退出）：
+
+```
+Vape experimental service started: http+zeus://0.0.0.0:8080 (single port), data=/path/vape-service.json
+```
+
+> 双端口模式启动时日志是 `http://...:8080, zeus://...:8091`；单端口模式会带 `(single port)`。
+
+### 3. 加载器侧配置
+
+1. 打开加载器，底部「连接方式」下拉框从「本地使用」切到「自建服务端」
+2. 中部面板填五项：账号、密码、服务器地址、HTTP 端口、Zeus 端口
+3. 点「验证」：先 `GET /health` 探活，再 `POST /loader/login` 换 token；成功后状态变绿，
+   右侧回显解析结果 `http://<地址>:<端口> | zeus://<地址>:<端口>`
+4. 选 Minecraft 进程注入。注入时这两个地址会写入 bootstrap，游戏内的 REST 与 Zeus 都指向它，
+   客户端配置一个字都不用改
+
+几个细节：
+
+- **单端口模式下两个端口必须填同一个值**，填成不一样会按双端口去连
+- 地址栏容错：`1.2.3.4`、`http://1.2.3.4`、`1.2.3.4/`、`1.2.3.4:8080` 都能正确解析
+- 改动地址或端口会立刻清掉「已验证」标记，需要重新验证
+- 未验证就点进程**不会注入**，会弹回面板并提示先验证
+- 账号名 1–16 个字符、别用中文；首次登录自动建号（默认已授权、已注册）
+
+### 4. 单端口是怎么做到的
+
+netty 独占该端口，pipeline 最前面是一个协议嗅探器，只读**前 4 字节**：命中 HTTP 方法前缀
+（`GET ` / `POST` / `HEAD` / `PUT ` / `DELE` / `OPTI` / `PATC` / `CONN` / `TRAC`）就装上
+HTTP 编解码器与聚合器，否则按 Zeus 帧解析。
+
+判定不会误判：Zeus 帧第 2 字节是 packetId 的 varint（服务端最大 31），而所有 HTTP 方法的
+第 2 字节都 ≥ `0x41`，两边不可能撞。分流后残余字节会转交给新挂上的处理器。
+
+两种协议共用同一套路由代码，`/health`、`/loader/login`、`/api/v1/*`、`/admin/*` 的行为
+与双端口模式完全一致。
+
+单端口模式下**端口被占用会直接启动失败**（不会像进程内模式那样向后试探）。
+
+### 5. 部署到面板 / 容器（与 MC 服共存）
+
+服务端是前台常驻进程。如果和 Minecraft 服务端挤在同一个容器里，启动脚本必须让它后台运行、
+让 MC 保持前台，否则 MC 启动命令之后的语句永远不会执行：
+
+```bash
+#!/bin/bash
+JAVA="./zulu25/bin/java"
+
+"$JAVA" -Xmx256M -jar "./modsdata/Vape-v4.21.63-Service.jar" \
+  --http-port 15487 --zeus-port 15487 \
+  --bind-address 0.0.0.0 \
+  --data-file "./modsdata/vape-service.json" \
+  > "./modsdata/vape.log" 2>&1 &
+
+exec "$JAVA" -Xms128M -Xmx16G -jar fabric-server-....jar nogui
+```
+
+- `&` 让它脱离前台；`exec` 让 MC 顶替 shell 成为主进程，面板 `stop` / 容器 SIGTERM
+  才能正常触发 MC 优雅关服存档
+- `--bind-address 0.0.0.0` 是必须的，默认只监听容器内的回环，面板映射出去也连不上
+- 日志单独重定向，别混进 MC 主日志（面板靠 `Done (x.xxxs)!` 判断开服成功）
+- 服务端起失败只写自己的日志，不影响 MC 开服
+- 面板「控制台」是 MC 的 stdin 转发，不是 shell；临时调试请用「终端 / SSH」
+
+### 6. 排错
+
+| 现象 | 原因 |
+| --- | --- |
+| `BindException: Address already in use` | 端口被占用，换端口或先停旧实例 |
+| `Unable to access jarfile` | 路径不对，注意工作目录与引号 |
+| 日志有启动行，但外部连不上 | 没加 `--bind-address 0.0.0.0`，或面板没映射该端口 |
+| 加载器验证失败 `无法连接` | 地址 / 端口填错，或防火墙 / 映射未生效；先在服务器上 `curl 127.0.0.1:<port>/health` |
+| 账号数据"消失" | `--data-file` 是相对路径，换工作目录就改了文件；固定写绝对路径并备份 |
+
+### 7. 安全提醒
+
+这个服务端**没有任何鉴权**：`/loader/login` 只认用户名、不校验密码，`/admin/*` 完全开放，
+数据文件是一份明文 JSON。一旦绑 `0.0.0.0` 并对公网可达，任何人都能读走整份账号库。
+
+- 只在可信内网使用，或在前面加来源 IP 白名单 / 鉴权反代
+- `vape-service.json` 定期备份，容器重置会丢
+- 同一份数据文件不要被两个服务端实例同时写
+
 ## 环境要求
 
 仅编译和校验 Java 层需要：
@@ -371,6 +509,7 @@ ClassLoader。随后 DLL 注册原生方法，并调用
 | `.\gradlew.bat verifyInjectionPayload` | 检查依赖完整性与 Java 8 字节码版本 |
 | `.\gradlew.bat buildNative` | 构建 x64 DLL 和注入器 |
 | `.\gradlew.bat prepareInjectionBundle` | 汇总可供隔离测试的 native bundle |
+| `.\gradlew.bat -p service fatJar` | 构建独立进程版服务端 jar（`service/build/libs/`） |
 
 ## 贡献者
 

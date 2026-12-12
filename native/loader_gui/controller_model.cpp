@@ -12,6 +12,7 @@
 #include <fstream>
 #include <random>
 #include <sstream>
+#include <string.h>
 #include <thread>
 #include <unordered_map>
 
@@ -656,10 +657,16 @@ bool ControllerModel::injectMinecraft(std::uint32_t processId, bool reportFailur
     autoInjectError_.clear();
     std::string token;
     std::string serviceHttpBase;
+    std::string zeusOverride;
     {
         std::lock_guard lock(mutex_);
         token = accessToken_;
         serviceHttpBase = utf8(serviceHttpBase_);
+        // Remote mode forwards the user's Zeus endpoint so the client's online
+        // features reach that server instead of the loopback default.
+        if (serviceMode_ == ServiceMode::Remote) {
+            zeusOverride = utf8(remoteZeusAddress());
+        }
     }
     // The local Service may have been unavailable when the Loader started
     // (Minecraft not running yet). Re-authenticate lazily so the token handed
@@ -707,7 +714,7 @@ bool ControllerModel::injectMinecraft(std::uint32_t processId, bool reportFailur
     // (<exe>\.vapeclient\Vape-v4.21Recovery); ensure the hidden folder exists.
     ensureClientDirectoryHidden();
     if (!InjectionCoordinator::injectProductDll(processId, dllPath, service_.port(),
-            serviceHttpBase, error)) {
+            serviceHttpBase, error, zeusOverride)) {
         service_.stop();
         autoInjectError_ = error.empty() ? std::wstring(ls(Ls::InjectNativeDllFailed))
                                          : error;
@@ -796,6 +803,54 @@ std::string ControllerModel::httpPostJson(const std::wstring& baseUrl,
     if (request && WinHttpSendRequest(request, headers, static_cast<DWORD>(-1L),
             const_cast<char*>(body.data()), static_cast<DWORD>(body.size()),
             static_cast<DWORD>(body.size()), 0) && WinHttpReceiveResponse(request, nullptr)) {
+        DWORD statusCode = 0;
+        DWORD statusSize = sizeof(statusCode);
+        if (WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE |
+                WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
+                &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX) && statusCode == 200) {
+            for (;;) {
+                DWORD available = 0;
+                if (!WinHttpQueryDataAvailable(request, &available) || available == 0) break;
+                const auto offset = response.size();
+                response.resize(offset + available);
+                DWORD read = 0;
+                if (!WinHttpReadData(request, response.data() + offset, available, &read)) break;
+                response.resize(offset + read);
+            }
+        }
+    }
+    if (request) WinHttpCloseHandle(request);
+    if (connection) WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    return response;
+}
+
+std::string ControllerModel::httpGet(const std::wstring& baseUrl,
+                                     const wchar_t* path) {
+    URL_COMPONENTS components{};
+    components.dwStructSize = sizeof(components);
+    components.dwSchemeLength = static_cast<DWORD>(-1);
+    components.dwHostNameLength = static_cast<DWORD>(-1);
+    components.dwUrlPathLength = static_cast<DWORD>(-1);
+    if (!WinHttpCrackUrl(baseUrl.c_str(), 0, 0, &components) ||
+            components.dwHostNameLength == 0) {
+        return {};
+    }
+    const std::wstring host(components.lpszHostName, components.dwHostNameLength);
+    HINTERNET session = WinHttpOpen(L"Vape4/Loader",
+        WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return {};
+    // Health probes fail fast: a mistyped address must not freeze the panel.
+    WinHttpSetTimeouts(session, 2500, 2500, 2500, 2500);
+    HINTERNET connection = WinHttpConnect(session, host.c_str(), components.nPort, 0);
+    const DWORD flags = components.nScheme == INTERNET_SCHEME_HTTPS
+        ? WINHTTP_FLAG_SECURE : 0;
+    HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", path,
+        nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags) : nullptr;
+    std::string response;
+    if (request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+            nullptr, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr)) {
         DWORD statusCode = 0;
         DWORD statusSize = sizeof(statusCode);
         if (WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE |
@@ -948,7 +1003,211 @@ double ControllerModel::stageElapsedSeconds() const {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - stageStarted_).count();
 }
 
+ServiceMode ControllerModel::serviceMode() const {
+    std::lock_guard lock(mutex_);
+    return serviceMode_;
+}
+
+void ControllerModel::setServiceMode(ServiceMode mode) {
+    std::lock_guard lock(mutex_);
+    if (serviceMode_ == mode) return;
+    serviceMode_ = mode;
+    remoteVerified_ = false;
+    // Credentials are per endpoint: dropping the old token here is what stops
+    // a remote token from leaking into a local session and vice versa.
+    if (!accessToken_.empty()) {
+        SecureZeroMemory(accessToken_.data(), accessToken_.size());
+        accessToken_.clear();
+    }
+    if (mode == ServiceMode::Local) {
+        serviceHttpBase_ = onlineBaseUrl();
+        status_.clear();
+    }
+}
+
+std::wstring& ControllerModel::remoteHost() { return remoteHost_; }
+std::wstring& ControllerModel::remotePort() { return remotePort_; }
+std::wstring& ControllerModel::remoteZeusPort() { return remoteZeusPort_; }
+
+bool ControllerModel::remoteVerified() const {
+    std::lock_guard lock(mutex_);
+    return remoteVerified_;
+}
+
+void ControllerModel::clearRemoteVerification() {
+    std::lock_guard lock(mutex_);
+    remoteVerified_ = false;
+}
+
+// Trims surrounding whitespace, drops a scheme prefix and any trailing slash so
+// the panel accepts "1.2.3.4", "http://1.2.3.4" or "1.2.3.4/" alike.
+std::wstring ControllerModel::remoteBaseUrl() const {
+    std::wstring host = remoteHost_;
+    std::wstring port = remotePort_;
+    const auto trim = [](std::wstring& value) {
+        constexpr wchar_t spaces[] = L" \t\r\n";
+        const auto first = value.find_first_not_of(spaces);
+        if (first == std::wstring::npos) {
+            value.clear();
+            return;
+        }
+        const auto last = value.find_last_not_of(spaces);
+        value = value.substr(first, last - first + 1);
+    };
+    trim(host);
+    trim(port);
+    const auto stripScheme = [&host](const std::wstring& scheme) {
+        if (host.size() > scheme.size() &&
+                _wcsnicmp(host.c_str(), scheme.c_str(), scheme.size()) == 0) {
+            host.erase(0, scheme.size());
+            return true;
+        }
+        return false;
+    };
+    if (!stripScheme(L"http://")) stripScheme(L"https://");
+    while (!host.empty() && host.back() == L'/') host.pop_back();
+    // "1.2.3.4:9000" pasted into the address row carries its own port; honour
+    // it instead of producing "1.2.3.4:9000:8080".
+    const auto separator = host.find_last_of(L':');
+    if (separator != std::wstring::npos && separator > 0 &&
+            host.find(L':') == separator) {
+        const std::wstring embedded = host.substr(separator + 1);
+        bool digits = !embedded.empty() && embedded.size() <= 5;
+        for (const wchar_t character : embedded) {
+            if (character < L'0' || character > L'9') {
+                digits = false;
+                break;
+            }
+        }
+        if (digits) {
+            host.erase(separator);
+            if (port.empty()) port = embedded;
+        }
+    }
+    if (host.empty() || port.empty()) return {};
+    return L"http://" + host + L":" + port;
+}
+
+std::wstring ControllerModel::remoteZeusAddress() const {
+    std::wstring host = remoteHost_;
+    const auto trim = [](std::wstring& value) {
+        constexpr wchar_t spaces[] = L" \t\r\n";
+        const auto first = value.find_first_not_of(spaces);
+        if (first == std::wstring::npos) {
+            value.clear();
+            return;
+        }
+        const auto last = value.find_last_not_of(spaces);
+        value = value.substr(first, last - first + 1);
+    };
+    trim(host);
+    const auto stripScheme = [&host](const std::wstring& scheme) {
+        if (host.size() > scheme.size() &&
+                _wcsnicmp(host.c_str(), scheme.c_str(), scheme.size()) == 0) {
+            host.erase(0, scheme.size());
+            return true;
+        }
+        return false;
+    };
+    if (!stripScheme(L"http://")) stripScheme(L"https://");
+    while (!host.empty() && host.back() == L'/') host.pop_back();
+    const auto separator = host.find_last_of(L':');
+    if (separator != std::wstring::npos && separator > 0 &&
+            host.find(L':') == separator) {
+        host.erase(separator);
+    }
+    std::wstring port = remoteZeusPort_;
+    trim(port);
+    if (host.empty() || port.empty()) return {};
+    return host + L":" + port;
+}
+
+std::wstring ControllerModel::remoteEndpointText() const {
+    const std::wstring base = remoteBaseUrl();
+    const std::wstring zeus = remoteZeusAddress();
+    if (base.empty() || zeus.empty()) return {};
+    return base + L"  |  zeus://" + zeus;
+}
+
+bool ControllerModel::verifyRemoteService() {
+    std::wstring base;
+    std::wstring zeus;
+    std::wstring usernameValue;
+    std::wstring passwordValue;
+    {
+        std::lock_guard lock(mutex_);
+        base = remoteBaseUrl();
+        zeus = remoteZeusAddress();
+        usernameValue = username_;
+        passwordValue = password_;
+    }
+    // Port sanity is checked on the raw text: "70000" or "80a" must be rejected
+    // before a request is attempted.
+    const auto validZeusPort = [&zeus]() {
+        const auto separator = zeus.find_last_of(':');
+        if (separator == std::wstring::npos || separator + 1 >= zeus.size()) return false;
+        const std::wstring port = zeus.substr(separator + 1);
+        if (port.size() > 5) return false;
+        for (const wchar_t character : port) {
+            if (character < L'0' || character > L'9') return false;
+        }
+        const int parsed = _wtoi(port.c_str());
+        return parsed >= 1 && parsed <= 65535;
+    };
+    if (base.empty() || zeus.empty() || !validZeusPort()) {
+        setStatus(ls(Ls::RemoteInvalidAddress));
+        return false;
+    }
+    if (usernameValue.empty()) {
+        setStatus(ls(Ls::EnterUsername));
+        return false;
+    }
+
+    setStatus(ls(Ls::RemoteVerifying));
+    // Two steps on purpose: /health separates "nothing is listening" from
+    // "the server answered but refused the account", which are different
+    // messages for the user.
+    const std::string health = httpGet(base, L"/health");
+    if (health.empty()) {
+        setStatus(ls(Ls::RemoteUnreachable));
+        return false;
+    }
+    std::string body = "{\"username\":\"" + jsonEscape(utf8(usernameValue)) + "\"";
+    if (!passwordValue.empty()) {
+        body += ",\"password\":\"" + jsonEscape(utf8(passwordValue)) + "\"";
+    }
+    body += "}";
+    const std::string response = httpPostJson(base, L"/loader/login", body);
+    const std::string token = jsonString(response, "token");
+    if (token.empty()) {
+        setStatus(ls(Ls::RemoteUnreachable));
+        return false;
+    }
+
+    {
+        std::lock_guard lock(mutex_);
+        serviceHttpBase_ = base;
+        accessToken_ = token;
+        remoteVerified_ = true;
+        status_ = ls(Ls::RemoteVerified);
+    }
+    return true;
+}
+
 void ControllerModel::submitCredentialAuthentication() {
+    ServiceMode mode;
+    {
+        std::lock_guard lock(mutex_);
+        mode = serviceMode_;
+    }
+    if (mode == ServiceMode::Remote) {
+        // Typing the account on the login page and pressing Enter has to follow
+        // the same path as the connection panel: verify, then continue.
+        if (!verifyRemoteService()) return;
+        refreshMinecraftProcesses();
+        setPage(ControllerPage::MinecraftSelection);
+        return;
+    }
     const std::wstring usernameValue = username_;
     const std::string usernameUtf8 = utf8(usernameValue);
     if (usernameUtf8.empty()) {
@@ -972,6 +1231,20 @@ void ControllerModel::submitCredentialAuthentication() {
 }
 
 bool ControllerModel::loginToService() {
+    ServiceMode mode;
+    bool haveRemoteCredentials = false;
+    {
+        std::lock_guard lock(mutex_);
+        mode = serviceMode_;
+        haveRemoteCredentials = remoteVerified_ && !accessToken_.empty();
+    }
+    if (mode == ServiceMode::Remote) {
+        // A remote session must carry the token the service issued: a locally
+        // generated string is rejected by /api/v1/{token}/authenticated and by
+        // the Zeus handshake, so online features would silently stay offline.
+        if (haveRemoteCredentials) return true;
+        return verifyRemoteService();
+    }
     // Generate a local access token directly. The in-game Service used to be
     // the token source, but it only exists after injection (which needs the
     // token first), so depending on it created a chicken-and-egg deadlock.

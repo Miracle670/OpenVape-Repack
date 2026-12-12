@@ -1,5 +1,6 @@
 package gg.vape.service.zeus;
 
+import gg.vape.service.http.LegacyHttpServer;
 import gg.vape.service.store.FileStore;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
@@ -17,14 +18,29 @@ public final class ZeusServer implements AutoCloseable {
     private final int port;
     private final FileStore store;
     private final ZeusSessions sessions = new ZeusSessions();
+    // Non-null enables the single-port mode: this listener serves both the REST
+    // API and Zeus, and the passed router answers the HTTP half.
+    private final LegacyHttpServer httpRouter;
     private EventLoopGroup bossGroup;
     private EventLoopGroup workerGroup;
     private Channel serverChannel;
 
     public ZeusServer(String bindAddress, int port, FileStore store) {
+        this(bindAddress, port, store, null);
+    }
+
+    /**
+     * @param httpRouter when non-null, HTTP requests arriving on this port are
+     *                   routed to it instead of being rejected as Zeus frames.
+     *                   The caller must not bind a separate HTTP listener in
+     *                   that case.
+     */
+    public ZeusServer(String bindAddress, int port, FileStore store,
+                      LegacyHttpServer httpRouter) {
         this.bindAddress = bindAddress;
         this.port = port;
         this.store = store;
+        this.httpRouter = httpRouter;
     }
 
     public void start() throws InterruptedException {
@@ -42,6 +58,13 @@ public final class ZeusServer implements AutoCloseable {
                 .childHandler(new ChannelInitializer<SocketChannel>() {
                     @Override
                     protected void initChannel(SocketChannel channel) {
+                        if (httpRouter != null) {
+                            // One port for both protocols: the sniffer installs
+                            // its own read timeout on the Zeus branch only.
+                            channel.pipeline().addLast(
+                                    new ProtocolSniffer(store, sessions, httpRouter));
+                            return;
+                        }
                         channel.pipeline()
                                 .addLast(new ReadTimeoutHandler(45))
                                 .addLast(new ZeusFrameDecoder())

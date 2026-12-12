@@ -97,6 +97,12 @@ jobs:
         shell: pwsh
         run: ctest --test-dir build/native -C Release --output-on-failure
 
+      # 独立进程版服务端：嵌套构建（service/ 有自己的 settings.gradle），
+      # 只编译 gg/vape/service，用 netty 4.1.118 + Java 17 打成自包含 jar。
+      - name: 构建独立服务端
+        shell: pwsh
+        run: .\gradlew.bat -p service fatJar --stacktrace
+
       - name: 解析版本与标签
         id: meta
         shell: pwsh
@@ -111,6 +117,7 @@ jobs:
           "version=$version"        | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
           "tag=$tag"                | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
           "exe=Vape-v$version.exe"  | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
+          "service=Vape-v$version-Service.jar" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
 
       - name: 检查产物
         shell: pwsh
@@ -121,6 +128,9 @@ jobs:
           $exe = Join-Path $dir '${{ steps.meta.outputs.exe }}'
           if (-not (Test-Path $exe)) { throw "缺少注入器 $exe" }
           if (-not (Test-Path (Join-Path $dir 'Vape-v4.21Native.dll'))) { throw '缺少 Vape-v4.21Native.dll' }
+          $service = Join-Path 'service/build/libs' '${{ steps.meta.outputs.service }}'
+          if (-not (Test-Path $service)) { throw "缺少服务端 $service" }
+          "{0,-34} {1,10:N0} bytes" -f '${{ steps.meta.outputs.service }}', (Get-Item $service).Length
 
       - name: 生成发布说明
         id: notes
@@ -131,6 +141,7 @@ jobs:
         run: |
           $version = '${{ steps.meta.outputs.version }}'
           $exe     = '${{ steps.meta.outputs.exe }}'
+          $service = '${{ steps.meta.outputs.service }}'
           $lines = @(
             "**Vape $version** — Windows x64 注入包",
             "",
@@ -139,8 +150,13 @@ jobs:
             "| ``$exe`` | GUI 加载器，内嵌 DLL / 图标 / 全部资源，单文件可运行 |",
             "| ``Vape-v4.21Native.dll`` | 原生注入库。放在 exe 同目录时优先使用它，否则自动解压内嵌副本 |",
             "| ``*-injection.jar`` | Java 载荷，单独取用或调试时下载 |",
+            "| ``$service`` | 独立进程服务端（REST + Zeus，可单端口），多机共享账号 / 好友 / 小队数据时使用 |",
             "",
             "用法：双击打开 GUI，选择 Minecraft 进程注入；或命令行 ``$exe -nogui [pid]``。",
+            "",
+            "服务端：``java -jar $service --http-port 8080 --zeus-port 8080``",
+            "（两个端口填同一个值即启用单端口模式，REST 与 Zeus 共用一个 socket）。",
+            "加载器底部把「本地使用」切到「自建服务端」并填入地址与端口即可，详见 README「自建服务端」。",
             "",
             "> 本资产由 GitHub Actions 构建，**未做代码签名**（CI 无证书）。",
             "> 仅限单机与私人服务器使用，公开服务器使用违反其规则。"
@@ -178,6 +194,7 @@ jobs:
             build/injection/${{ steps.meta.outputs.exe }}
             build/injection/Vape-v4.21Native.dll
             build/libs/*-injection.jar
+            service/build/libs/*-Service.jar
           fail_on_unmatched_files: true
           overwrite_files: true
           prerelease: ${{ inputs.prerelease }}

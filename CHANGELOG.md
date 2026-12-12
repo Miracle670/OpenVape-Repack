@@ -1,5 +1,27 @@
 # 更新日志
 
+## 未发布
+
+**新增：加载器「本地使用 / 自建服务端」切换；服务端支持单端口；Release 附带独立服务端 jar**
+
+### 新增
+
+- **加载器连接方式切换**：选进程页底部新增下拉框，可在「本地使用」与「自建服务端」之间切换。
+  选择「自建服务端」后，界面中部弹出配置面板，填写账号、密码、服务器地址、HTTP 端口与 Zeus 端口，
+  点「验证」会先探活 `/health` 再 `POST /loader/login` 换 token；验证通过后注入时才把远端地址写入
+  bootstrap，游戏内 REST 与 Zeus 都指向该服务器。未验证直接点进程不会注入。
+- **服务端单端口模式**：`--http-port` 与 `--zeus-port` 传同一个值时，netty 独占该端口并用协议嗅探
+  （读前 4 字节区分 HTTP 方法前缀与 Zeus 帧）把 REST 与 Zeus 分流到同一 socket。默认双端口行为不变。
+- **独立服务端 jar 进 Release**：新增 `service/` 嵌套构建（`gradlew -p service fatJar`），
+  产出 `Vape-v<版本>-Service.jar`；两条工作流都会构建它，发布版直接作为资产附带。
+
+### 调整
+
+- 服务端不再依赖客户端的 `ConfigJsonUtils`，改用 `service/store/JsonCopy`（递归深拷贝），
+  使 `gg/vape/service` 可以脱离客户端单独编译打包。
+- `LegacyHttpServer` 的路由层与 `com.sun.net.httpserver.HttpExchange` 解耦为
+  `HttpExchangeAdapter`，JDK 与 netty 两套实现共用同一份路由代码。
+
 ## v4.21.63 (2026-11-30)
 
 **修复：1.21.11 药水效果图标导致的驱动级崩溃；新增自瞄「始终运行」开关与脚本 onPostTick 回调；加载器自动注入默认关闭**

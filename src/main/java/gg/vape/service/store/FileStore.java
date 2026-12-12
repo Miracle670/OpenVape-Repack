@@ -5,7 +5,6 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import gg.vape.config.ConfigJsonUtils;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -494,32 +493,32 @@ public final class FileStore {
     }
 
     public synchronized JsonObject globalSettings(String token) {
-        return ConfigJsonUtils.deepCopy(requireAccount(token).globalSettings);
+        return JsonCopy.deepCopy(requireAccount(token).globalSettings);
     }
 
     public synchronized void saveGlobalSettings(String token, JsonObject settings) throws IOException {
-        requireAccount(token).globalSettings = ConfigJsonUtils.deepCopy(settings);
+        requireAccount(token).globalSettings = JsonCopy.deepCopy(settings);
         save();
     }
 
     public synchronized JsonObject onlineSettings(String token) {
-        return ConfigJsonUtils.deepCopy(requireAccount(token).onlineSettings);
+        return JsonCopy.deepCopy(requireAccount(token).onlineSettings);
     }
 
     public synchronized void saveOnlineSettings(String token, JsonObject settings) throws IOException {
-        requireAccount(token).onlineSettings = ConfigJsonUtils.deepCopy(settings);
+        requireAccount(token).onlineSettings = JsonCopy.deepCopy(settings);
         save();
     }
 
     public synchronized JsonObject privateData(String token) {
         AccountRecord account = requireAccount(token);
         JsonObject data = new JsonObject();
-        data.add("friends", ConfigJsonUtils.deepCopy(account.localFriends));
+        data.add("friends", JsonCopy.deepCopy(account.localFriends));
         JsonObject profiles = new JsonObject();
-        account.privateProfiles.forEach((key, value) -> profiles.add(key, ConfigJsonUtils.deepCopy(value)));
+        account.privateProfiles.forEach((key, value) -> profiles.add(key, JsonCopy.deepCopy(value)));
         data.add("profiles", profiles);
         data.add("publicProfiles", new JsonObject());
-        data.add("otherData", ConfigJsonUtils.deepCopy(account.otherData));
+        data.add("otherData", JsonCopy.deepCopy(account.otherData));
         return data;
     }
 
@@ -530,11 +529,11 @@ public final class FileStore {
         JsonObject source = userData.getAsJsonObject();
         AccountRecord account = requireAccount(token);
         if (source.has("friends") && source.get("friends").isJsonArray()) {
-            account.localFriends = ConfigJsonUtils.deepCopy(source.getAsJsonArray("friends"));
+            account.localFriends = JsonCopy.deepCopy(source.getAsJsonArray("friends"));
         }
         JsonElement otherData = source.has("otherData") ? source.get("otherData") : source.get("otherdata");
         if (otherData != null && otherData.isJsonArray()) {
-            account.otherData = ConfigJsonUtils.deepCopy(otherData.getAsJsonArray());
+            account.otherData = JsonCopy.deepCopy(otherData.getAsJsonArray());
         }
         save();
     }
@@ -556,7 +555,7 @@ public final class FileStore {
                 if (!updatedProfile.isJsonObject()) {
                     continue;
                 }
-                JsonObject storedProfile = ConfigJsonUtils.deepCopy(updatedProfile.getAsJsonObject());
+                JsonObject storedProfile = JsonCopy.deepCopy(updatedProfile.getAsJsonObject());
                 String profileId = storedProfile.has("profileId")
                         ? storedProfile.get("profileId").getAsString()
                         : UUID.randomUUID().toString();
@@ -567,7 +566,7 @@ public final class FileStore {
         }
         save();
         JsonObject result = new JsonObject();
-        account.privateProfiles.forEach((key, value) -> result.add(key, ConfigJsonUtils.deepCopy(value)));
+        account.privateProfiles.forEach((key, value) -> result.add(key, JsonCopy.deepCopy(value)));
         return result;
     }
 
@@ -580,26 +579,26 @@ public final class FileStore {
 
     public synchronized JsonObject publicProfiles() {
         JsonObject profiles = new JsonObject();
-        state.publicProfiles.forEach((key, value) -> profiles.add(key, ConfigJsonUtils.deepCopy(value)));
+        state.publicProfiles.forEach((key, value) -> profiles.add(key, JsonCopy.deepCopy(value)));
         return profiles;
     }
 
     public synchronized JsonObject savePublicProfile(String token, JsonObject profile) throws IOException {
         AccountRecord account = requireAccount(token);
-        JsonObject stored = ConfigJsonUtils.deepCopy(profile);
+        JsonObject stored = JsonCopy.deepCopy(profile);
         String id = stored.has("id") ? stored.get("id").getAsString()
                 : Long.toString(state.nextPublicProfileId++);
         stored.addProperty("id", id);
         stored.addProperty("userId", account.userId);
         state.publicProfiles.put(id, stored);
         save();
-        return ConfigJsonUtils.deepCopy(stored);
+        return JsonCopy.deepCopy(stored);
     }
 
     public synchronized Optional<JsonObject> publicProfile(String id) {
         JsonObject profile = state.publicProfiles.get(id);
         return profile == null ? Optional.empty()
-                : Optional.of(ConfigJsonUtils.deepCopy(profile));
+                : Optional.of(JsonCopy.deepCopy(profile));
     }
 
     public synchronized boolean deletePublicProfile(String token, String id) throws IOException {

@@ -65,6 +65,7 @@ ControllerUi::ControllerUi(HINSTANCE instance, ControllerModel& model)
 }
 
 ControllerUi::~ControllerUi() {
+    if (remoteVerifyThread_.joinable()) remoteVerifyThread_.join();
     logo_.reset();
     maskTop_.reset();
     maskBottom_.reset();
@@ -237,6 +238,34 @@ void ControllerUi::updateFrame() {
         static_cast<float>(1.0 - std::exp(-24.0 * delta));
     if (settingsHintProgress_ > 0.999f) settingsHintProgress_ = 1.0f;
     if (settingsHintProgress_ < 0.001f) settingsHintProgress_ = 0.0f;
+
+    // Connection mode dropdown and the remote server panel share the same
+    // exponential easing as the settings flyout so opening and closing read as
+    // one visual language.
+    if (page != ControllerPage::MinecraftSelection) {
+        connectionDropdownOpen_ = false;
+        // The panel belongs to the selection page; leaving it (injection
+        // started, error page, ...) dismisses the overlay.
+        if (!remoteVerifying_) {
+            remotePanelOpen_ = false;
+            if (focus_ == Focus::RemoteHost || focus_ == Focus::RemoteHttpPort ||
+                    focus_ == Focus::RemoteZeusPort) {
+                focus_ = Focus::None;
+            }
+        }
+    }
+    const float dropdownTarget = connectionDropdownOpen_ ? 1.0f : 0.0f;
+    connectionDropdownProgress_ += (dropdownTarget - connectionDropdownProgress_) *
+        static_cast<float>(1.0 - std::exp(-26.0 * delta));
+    if (connectionDropdownProgress_ > 0.999f) connectionDropdownProgress_ = 1.0f;
+    if (connectionDropdownProgress_ < 0.001f) connectionDropdownProgress_ = 0.0f;
+
+    const float remotePanelTarget = remotePanelOpen_ ? 1.0f : 0.0f;
+    remotePanelProgress_ += (remotePanelTarget - remotePanelProgress_) *
+        static_cast<float>(1.0 - std::exp(-18.0 * delta));
+    if (remotePanelProgress_ > 0.999f) remotePanelProgress_ = 1.0f;
+    if (remotePanelProgress_ < 0.001f) remotePanelProgress_ = 0.0f;
+
     InvalidateRect(window_, nullptr, FALSE);
 }
 
@@ -317,6 +346,207 @@ void ControllerUi::drawSettingsPanel(Gdiplus::Graphics& graphics) {
             Gdiplus::Color(alpha, 198, 196, 200), false,
             Gdiplus::StringAlignmentNear, true);
     }
+}
+
+float ControllerUi::remotePanelOffset() const {
+    return 112.0f + 12.0f * (1.0f - remotePanelProgress_);
+}
+
+void ControllerUi::toggleConnectionDropdown() {
+    connectionDropdownOpen_ = !connectionDropdownOpen_;
+    if (connectionDropdownOpen_) remotePanelOpen_ = false;
+}
+
+void ControllerUi::selectServiceMode(ServiceMode mode) {
+    connectionDropdownOpen_ = false;
+    model_.setServiceMode(mode);
+    if (mode == ServiceMode::Remote && !model_.remoteVerified()) {
+        // Nothing to inject against until the address is confirmed, so the
+        // panel opens right away instead of failing at injection time.
+        remotePanelOpen_ = true;
+        focus_ = Focus::Username;
+    }
+}
+
+void ControllerUi::beginRemoteVerification() {
+    if (remoteVerifying_) return;
+    remoteVerifying_ = true;
+    focus_ = Focus::None;
+    if (remoteVerifyThread_.joinable()) remoteVerifyThread_.join();
+    remoteVerifyThread_ = std::thread([this]() {
+        model_.verifyRemoteService();
+        remoteVerifying_ = false;
+        PostMessageW(window_, WM_CONTROLLER_STATE, 0, 0);
+    });
+}
+
+void ControllerUi::drawConnectionMode(Gdiplus::Graphics& graphics) {
+    constexpr float x = 278.0f;
+    constexpr float y = 436.0f;
+    constexpr float width = 268.0f;
+    constexpr float height = 30.0f;
+    constexpr float itemHeight = 28.0f;
+    const ServiceMode current = model_.serviceMode();
+    const auto label = [](ServiceMode value) {
+        return ls(value == ServiceMode::Local ? Ls::ConnectionLocal
+                                              : Ls::ConnectionRemote);
+    };
+
+    if (connectionDropdownProgress_ > 0.001f) {
+        const float menuHeight = itemHeight * 2.0f + 2.0f;
+        const float menuBottom = y - 4.0f;
+        const float menuTop = menuBottom - menuHeight * connectionDropdownProgress_;
+        const BYTE alpha = static_cast<BYTE>(255.0f * connectionDropdownProgress_);
+        drawRoundedRect(graphics, x, menuTop, width, menuHeight, 6.0f,
+            Gdiplus::Color(alpha, 26, 26, 27),
+            Gdiplus::Color(alpha, 58, 57, 59));
+        for (int index = 0; index < 2; ++index) {
+            const ServiceMode value = index == 0 ? ServiceMode::Local : ServiceMode::Remote;
+            const float rowY = menuTop + 1.0f + itemHeight * static_cast<float>(index);
+            const bool hovered = connectionDropdownProgress_ > 0.6f &&
+                pointerIn(x, rowY, width, itemHeight);
+            if (hovered) {
+                drawRoundedRect(graphics, x + 2.0f, rowY + 1.0f, width - 4.0f,
+                    itemHeight - 2.0f, 4.0f, Gdiplus::Color(alpha, 45, 44, 46));
+            }
+            drawText(graphics, label(value), x + 14.0f, rowY, width - 44.0f, itemHeight,
+                12, Gdiplus::Color(alpha,
+                    value == current ? 226 : 178,
+                    value == current ? 224 : 175,
+                    value == current ? 227 : 179));
+            if (value == current) {
+                // Selected row carries the green dot, mirroring the field.
+                Gdiplus::SolidBrush dot(Gdiplus::Color(alpha, 5, 139, 111));
+                graphics.FillEllipse(&dot, x + width - 24.0f, rowY + 11.0f, 6.0f, 6.0f);
+            }
+        }
+    }
+
+    const bool hovered = pointerIn(x, y, width, height);
+    drawRoundedRect(graphics, x, y, width, height, 6.0f,
+        Gdiplus::Color(255, 26, 25, 26),
+        hovered || connectionDropdownProgress_ > 0.5f
+            ? Gdiplus::Color(255, 52, 51, 53) : Gdiplus::Color(255, 36, 35, 36));
+    Gdiplus::SolidBrush dot(current == ServiceMode::Local
+        ? Gdiplus::Color(255, 112, 109, 113) : Gdiplus::Color(255, 5, 139, 111));
+    graphics.FillEllipse(&dot, x + 14.0f, y + 11.0f, 8.0f, 8.0f);
+    drawText(graphics, label(current), x + 32.0f, y, width - 70.0f, height, 12,
+        Gdiplus::Color(255, 202, 199, 203));
+    // Chevron; it flips while the menu is open so the state is unambiguous.
+    const float arrowX = x + width - 22.0f;
+    const float arrowY = y + (connectionDropdownProgress_ > 0.5f ? 17.0f : 13.0f);
+    const float direction = connectionDropdownProgress_ > 0.5f ? -1.0f : 1.0f;
+    Gdiplus::Pen arrow(Gdiplus::Color(255, 148, 145, 149), 1.4f);
+    arrow.SetLineCap(Gdiplus::LineCapRound, Gdiplus::LineCapRound,
+        Gdiplus::DashCapRound);
+    const Gdiplus::PointF chevron[3] = {
+        {arrowX, arrowY},
+        {arrowX + 4.5f, arrowY + 4.0f * direction},
+        {arrowX + 9.0f, arrowY}};
+    graphics.DrawLines(&arrow, chevron, 3);
+}
+
+void ControllerUi::drawInputField(Gdiplus::Graphics& graphics, float x, float y,
+        float width, float height, const std::wstring& placeholder,
+        const std::wstring& value, bool password, bool focused) {
+    drawRoundedRect(graphics, x, y, width, height, 6.0f,
+        Gdiplus::Color(255, 26, 25, 26),
+        focused ? Gdiplus::Color(255, 48, 47, 48)
+                : Gdiplus::Color(255, 34, 33, 34));
+    std::wstring shown = password && !value.empty()
+        ? std::wstring(value.size(), L'*') : value;
+    const bool empty = shown.empty();
+    if (empty) shown = placeholder;
+    drawText(graphics, shown, x + 14.0f, y, width - 26.0f, height, 12,
+        empty ? Gdiplus::Color(255, 105, 102, 106)
+              : Gdiplus::Color(255, 198, 195, 199));
+    if (!focused) return;
+    const auto blink = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count() / 500;
+    if ((blink & 1) != 0) return;
+    const float caretX = x + 14.0f + std::min(width - 26.0f,
+        static_cast<float>(shown.size()) * 6.8f);
+    Gdiplus::Pen caret(Gdiplus::Color(255, 196, 193, 197), 1.0f);
+    graphics.DrawLine(&caret, caretX, y + height * 0.3f, caretX, y + height * 0.7f);
+}
+
+void ControllerUi::drawRemotePanel(Gdiplus::Graphics& graphics) {
+    if (remotePanelProgress_ <= 0.001f) return;
+    const BYTE veilAlpha = static_cast<BYTE>(150.0f * remotePanelProgress_);
+    Gdiplus::SolidBrush veil(Gdiplus::Color(veilAlpha, 0, 0, 0));
+    graphics.FillRectangle(&veil, 0.0f, 0.0f, CanvasWidth, CanvasHeight);
+
+    constexpr float left = 212.0f;
+    constexpr float width = 400.0f;
+    constexpr float height = 268.0f;
+    const float top = remotePanelOffset();
+    const BYTE alpha = static_cast<BYTE>(255.0f * remotePanelProgress_);
+    drawRoundedRect(graphics, left, top, width, height, 8.0f,
+        Gdiplus::Color(alpha, 26, 25, 27),
+        Gdiplus::Color(alpha, 54, 53, 56));
+
+    drawText(graphics, ls(Ls::RemotePanelTitle), left + 24.0f, top + 14.0f,
+        width - 72.0f, 24.0f, 14, Gdiplus::Color(alpha, 222, 219, 223), true);
+
+    const float fieldX = left + 24.0f;
+    const float fieldWidth = width - 48.0f;
+    const bool verifying = remoteVerifying_;
+    drawInputField(graphics, fieldX, top + 46.0f, fieldWidth, 34.0f,
+        ls(Ls::RemoteAccount), model_.username(), false, focus_ == Focus::Username);
+    drawInputField(graphics, fieldX, top + 88.0f, fieldWidth, 34.0f,
+        ls(Ls::Password), model_.password(), true, focus_ == Focus::Password);
+    drawInputField(graphics, fieldX, top + 130.0f, fieldWidth, 34.0f,
+        ls(Ls::RemoteAddress), model_.remoteHost(), false, focus_ == Focus::RemoteHost);
+    drawInputField(graphics, fieldX, top + 172.0f, 116.0f, 34.0f,
+        ls(Ls::RemoteHttpPort), model_.remotePort(), false,
+        focus_ == Focus::RemoteHttpPort);
+    drawInputField(graphics, fieldX + 128.0f, top + 172.0f, 116.0f, 34.0f,
+        ls(Ls::RemoteZeusPort), model_.remoteZeusPort(), false,
+        focus_ == Focus::RemoteZeusPort);
+    // Resolved endpoint, so the user can see what will actually be handed to
+    // the game (scheme, host and both ports already normalised).
+    drawText(graphics, model_.remoteEndpointText(), fieldX + 256.0f,
+        top + 172.0f, fieldWidth - 256.0f, 34.0f, 11,
+        Gdiplus::Color(alpha, 128, 125, 130), false,
+        Gdiplus::StringAlignmentNear, true);
+
+    std::wstring message;
+    Gdiplus::Color messageColor(alpha, 150, 147, 151);
+    if (verifying) {
+        message = ls(Ls::RemoteVerifying);
+    } else {
+        const auto status = model_.status();
+        if (!status.empty()) {
+            message = status;
+            messageColor = Gdiplus::Color(alpha, 176, 96, 96);
+        } else if (model_.remoteVerified()) {
+            message = ls(Ls::RemoteVerified);
+            messageColor = Gdiplus::Color(alpha, 96, 168, 132);
+        }
+    }
+    if (!message.empty()) {
+        drawText(graphics, ellipsize(graphics, message, 11.0f, fieldWidth - 8.0f),
+            fieldX, top + 208.0f, fieldWidth, 22.0f, 11, messageColor);
+    }
+
+    const bool verifyHover = !verifying &&
+        pointerIn(left + 158.0f, top + 232.0f, 104.0f, 32.0f);
+    drawRoundedRect(graphics, left + 158.0f, top + 232.0f, 104.0f, 32.0f, 4.0f,
+        verifying ? Gdiplus::Color(alpha, 44, 43, 45)
+                  : verifyHover ? Gdiplus::Color(alpha, 49, 130, 97)
+                                : Gdiplus::Color(alpha, 43, 112, 84));
+    drawText(graphics, ls(Ls::RemoteVerify), left + 158.0f, top + 232.0f, 104.0f,
+        32.0f, 12,
+        verifying ? Gdiplus::Color(alpha, 110, 107, 111)
+                  : Gdiplus::Color(alpha, 222, 226, 223),
+        true, Gdiplus::StringAlignmentCenter);
+    const bool cancelHover = pointerIn(left + 272.0f, top + 232.0f, 104.0f, 32.0f);
+    drawRoundedRect(graphics, left + 272.0f, top + 232.0f, 104.0f, 32.0f, 4.0f,
+        cancelHover ? Gdiplus::Color(alpha, 66, 65, 66)
+                    : Gdiplus::Color(alpha, 52, 51, 52));
+    drawText(graphics, ls(Ls::Cancel), left + 272.0f, top + 232.0f, 104.0f, 32.0f,
+        12, Gdiplus::Color(alpha, 176, 173, 177), true,
+        Gdiplus::StringAlignmentCenter);
 }
 
 void ControllerUi::drawTransitionMasks(Gdiplus::Graphics& graphics) {
@@ -416,6 +646,57 @@ LRESULT ControllerUi::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) 
             if (hit(x, y, 363, 306, 50, 25)) model_.reopenBrowserAuthentication();
             else if (hit(x, y, 420, 306, 50, 25)) model_.cancelBrowserAuthentication();
         } else if (page == ControllerPage::MinecraftSelection) {
+            // Modal remote-server panel swallows every click while it is open:
+            // clicks inside a field move the caret, clicks outside dismiss it.
+            if (remotePanelOpen_ && remotePanelProgress_ > 0.05f) {
+                const float top = remotePanelOffset();
+                const float fieldX = 212.0f + 24.0f;
+                const float fieldWidth = 400.0f - 48.0f;
+                if (!hit(x, y, 212.0f, top, 400.0f, 268.0f)) {
+                    remotePanelOpen_ = false;
+                    focus_ = Focus::None;
+                } else if (!remoteVerifying_) {
+                    if (hit(x, y, fieldX, top + 46.0f, fieldWidth, 34.0f)) {
+                        focus_ = Focus::Username;
+                    } else if (hit(x, y, fieldX, top + 88.0f, fieldWidth, 34.0f)) {
+                        focus_ = Focus::Password;
+                    } else if (hit(x, y, fieldX, top + 130.0f, fieldWidth, 34.0f)) {
+                        focus_ = Focus::RemoteHost;
+                    } else if (hit(x, y, fieldX, top + 172.0f, 116.0f, 34.0f)) {
+                        focus_ = Focus::RemoteHttpPort;
+                    } else if (hit(x, y, fieldX + 128.0f, top + 172.0f, 116.0f, 34.0f)) {
+                        focus_ = Focus::RemoteZeusPort;
+                    } else if (hit(x, y, 212.0f + 158.0f, top + 232.0f, 104.0f, 32.0f)) {
+                        beginRemoteVerification();
+                    } else if (hit(x, y, 212.0f + 272.0f, top + 232.0f, 104.0f, 32.0f)) {
+                        remotePanelOpen_ = false;
+                        focus_ = Focus::None;
+                    }
+                }
+                SetFocus(window_);
+                InvalidateRect(window_, nullptr, FALSE);
+                return 0;
+            }
+            // Footer dropdown: menu rows are checked before the field because
+            // the menu floats above it.
+            if (connectionDropdownProgress_ > 0.05f) {
+                if (hit(x, y, 278.0f, 375.0f, 268.0f, 28.0f)) {
+                    selectServiceMode(ServiceMode::Local);
+                    InvalidateRect(window_, nullptr, FALSE);
+                    return 0;
+                }
+                if (hit(x, y, 278.0f, 403.0f, 268.0f, 28.0f)) {
+                    selectServiceMode(ServiceMode::Remote);
+                    InvalidateRect(window_, nullptr, FALSE);
+                    return 0;
+                }
+            }
+            if (hit(x, y, 278.0f, 436.0f, 268.0f, 30.0f)) {
+                toggleConnectionDropdown();
+                InvalidateRect(window_, nullptr, FALSE);
+                return 0;
+            }
+            if (connectionDropdownOpen_) connectionDropdownOpen_ = false;
             const float panelLeft = settingsPanelOffset();
             const float panelWidth = settingsPanelWidthStatic();
             if (settingsProgress_ > 0.35f && x >= panelLeft &&
@@ -434,6 +715,15 @@ LRESULT ControllerUi::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) 
                 float rowY = 210.0f;
                 for (const auto& process : processes) {
                     if (hit(x, y, 252, rowY, 320, 48) && !process.alreadyInjected) {
+                        if (model_.serviceMode() == ServiceMode::Remote &&
+                                !model_.remoteVerified()) {
+                            // Injecting now would hand the game a token that the
+                            // remote service never issued, so ask for verification
+                            // first instead of failing inside the game.
+                            remotePanelOpen_ = true;
+                            model_.setStatus(ls(Ls::RemoteRequired));
+                            break;
+                        }
                         // Injection takes tens of seconds inside the target; keep it
                         // off the window thread so the loader never freezes.
                         model_.startInjection(process.pid);
@@ -474,19 +764,112 @@ LRESULT ControllerUi::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) 
         return 0;
     }
     case WM_CHAR: {
-        std::wstring* field = focus_ == Focus::Username ? &model_.username()
-            : focus_ == Focus::Password ? &model_.password() : nullptr;
+        if (remoteVerifying_) return 0;
+        std::wstring* field = nullptr;
+        std::size_t limit = 255;
+        bool digitsOnly = false;
+        bool addressLike = false;
+        switch (focus_) {
+        case Focus::Username: field = &model_.username(); limit = 49; break;
+        case Focus::Password: field = &model_.password(); break;
+        case Focus::RemoteHost:
+            field = &model_.remoteHost(); limit = 120; addressLike = true; break;
+        case Focus::RemoteHttpPort:
+            field = &model_.remotePort(); limit = 5; digitsOnly = true; break;
+        case Focus::RemoteZeusPort:
+            field = &model_.remoteZeusPort(); limit = 5; digitsOnly = true; break;
+        default: return 0;
+        }
         if (!field) return 0;
         if (wParam == VK_BACK) {
             if (!field->empty()) field->pop_back();
-        } else if (wParam >= 32 && wParam != 127 &&
-                   field->size() < (focus_ == Focus::Username ? 49u : 255u)) {
-            field->push_back(static_cast<wchar_t>(wParam));
+            if (addressLike || digitsOnly) model_.clearRemoteVerification();
+        } else if (wParam >= 32 && wParam != 127 && field->size() < limit) {
+            const wchar_t character = static_cast<wchar_t>(wParam);
+            const bool digit = character >= L'0' && character <= L'9';
+            const bool addressCharacter = digit ||
+                (character >= L'a' && character <= L'z') ||
+                (character >= L'A' && character <= L'Z') ||
+                character == L'.' || character == L'-' || character == L':' ||
+                character == L'/';
+            if (digitsOnly && !digit) return 0;
+            if (addressLike && !addressCharacter) return 0;
+            field->push_back(character);
+            // Any edit to the endpoint invalidates the earlier verification so
+            // the green state can never describe a different address.
+            if (addressLike || digitsOnly) model_.clearRemoteVerification();
         }
         InvalidateRect(window_, nullptr, FALSE);
         return 0;
     }
-    case WM_KEYDOWN:
+    case WM_KEYDOWN: {
+        // While the remote panel is open it owns the keyboard; the login page
+        // underneath must not react to the same keystrokes.
+        if (remotePanelOpen_) {
+            if (wParam == VK_ESCAPE) {
+                if (!remoteVerifying_) {
+                    remotePanelOpen_ = false;
+                    focus_ = Focus::None;
+                }
+            } else if (wParam == VK_TAB) {
+                switch (focus_) {
+                case Focus::Username: focus_ = Focus::Password; break;
+                case Focus::Password: focus_ = Focus::RemoteHost; break;
+                case Focus::RemoteHost: focus_ = Focus::RemoteHttpPort; break;
+                case Focus::RemoteHttpPort: focus_ = Focus::RemoteZeusPort; break;
+                default: focus_ = Focus::Username; break;
+                }
+            } else if (wParam == VK_RETURN) {
+                beginRemoteVerification();
+            } else if (wParam == 'V' && (GetKeyState(VK_CONTROL) & 0x8000) != 0 &&
+                       focus_ != Focus::None && !remoteVerifying_ &&
+                       OpenClipboard(window_)) {
+                const HANDLE data = GetClipboardData(CF_UNICODETEXT);
+                if (data) {
+                    const auto* value = static_cast<const wchar_t*>(GlobalLock(data));
+                    if (value) {
+                        std::wstring* target = nullptr;
+                        std::size_t limit = 255;
+                        bool digitsOnly = false;
+                        bool addressLike = false;
+                        switch (focus_) {
+                        case Focus::Username:
+                            target = &model_.username(); limit = 49; break;
+                        case Focus::Password:
+                            target = &model_.password(); break;
+                        case Focus::RemoteHost:
+                            target = &model_.remoteHost();
+                            limit = 120; addressLike = true; break;
+                        case Focus::RemoteHttpPort:
+                            target = &model_.remotePort();
+                            limit = 5; digitsOnly = true; break;
+                        case Focus::RemoteZeusPort:
+                            target = &model_.remoteZeusPort();
+                            limit = 5; digitsOnly = true; break;
+                        default: break;
+                        }
+                        if (target) {
+                            const std::wstring pasted(value);
+                            for (const wchar_t character : pasted) {
+                                if (target->size() >= limit) break;
+                                if (digitsOnly && (character < L'0' || character > L'9'))
+                                    continue;
+                                if (addressLike &&
+                                        (character < 32 || character > 126)) continue;
+                                target->push_back(character);
+                            }
+                            if (addressLike || digitsOnly) {
+                                model_.clearRemoteVerification();
+                            }
+                        }
+                        GlobalUnlock(data);
+                    }
+                }
+                CloseClipboard();
+            }
+            InvalidateRect(window_, nullptr, FALSE);
+            return 0;
+        }
         if (model_.page() == ControllerPage::Login) {
             if (wParam == VK_TAB) {
                 focus_ = focus_ == Focus::Username ? Focus::Password : Focus::Username;
@@ -509,6 +892,7 @@ LRESULT ControllerUi::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) 
             InvalidateRect(window_, nullptr, FALSE);
         }
         return 0;
+    }
     case WM_DPICHANGED: {
         const auto* suggested = reinterpret_cast<RECT*>(lParam);
         const UINT dpi = HIWORD(wParam);
@@ -597,6 +981,9 @@ void ControllerUi::paint() {
         }
     }
     drawSettingsPanel(graphics);
+    // The remote panel is a modal overlay: painted after the page and the
+    // settings flyout so nothing shows through it.
+    drawRemotePanel(graphics);
     drawChrome(graphics);
     graphics.ResetClip();
 
@@ -953,6 +1340,7 @@ void ControllerUi::drawMinecraftSelection(Gdiplus::Graphics& graphics) {
             ls(waiting ? Ls::AutoInjectWaitingDetail : Ls::OpenMinecraftFirst),
             295, 251, 234, 22, 12, Gdiplus::Color(255, 116, 113, 117), false,
             Gdiplus::StringAlignmentCenter);
+        drawConnectionMode(graphics);
         return;
     }
     drawLogo(graphics, 182.0f - 80.0f * logoPosition_);
@@ -982,6 +1370,7 @@ void ControllerUi::drawMinecraftSelection(Gdiplus::Graphics& graphics) {
         y += 58.0f;
         if (y > 410.0f) break;
     }
+    drawConnectionMode(graphics);
 }
 
 void ControllerUi::drawLoading(Gdiplus::Graphics& graphics) {

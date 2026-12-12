@@ -40,6 +40,22 @@ const wchar_t* const kChinese[] = {
     L"设置",
     L"启动器启动时没有 Java 进程，检测到游戏窗口后自动注入；已有 Java 进程时保持手动选择。",
 
+    // connection mode (minecraft selection page footer)
+    L"连接方式",
+    L"本地使用",
+    L"自建服务端",
+    L"连接到自建服务端",
+    L"账号",
+    L"服务器地址",
+    L"HTTP 端口",
+    L"Zeus 端口",
+    L"验证",
+    L"正在验证…",
+    L"验证成功，将使用该服务端",
+    L"无法连接到该服务器，请检查地址、端口和服务端是否已启动",
+    L"服务器地址或端口无效",
+    L"请先填写账号并验证自建服务端",
+
     // loading page
     L"阶段 ",
     L"该阶段加载时间异常长\n请联系支持人员\n注：26+版本请在打开世界后注入",
@@ -135,6 +151,22 @@ const wchar_t* const kEnglish[] = {
     // settings flyout (slides in from the left edge)
     L"Settings",
     L"If no Java process is running when the loader starts, inject automatically once the game window appears; otherwise select manually.",
+
+    // connection mode (minecraft selection page footer)
+    L"Connection",
+    L"Local",
+    L"Custom server",
+    L"Connect to a custom server",
+    L"Account",
+    L"Server address",
+    L"HTTP port",
+    L"Zeus port",
+    L"Verify",
+    L"Verifying...",
+    L"Verified, this server will be used",
+    L"Cannot reach that server. Check the address, the port and that the service is running.",
+    L"Invalid server address or port",
+    L"Enter an account and verify the custom server first",
 
     // loading page
     L"Stage ",

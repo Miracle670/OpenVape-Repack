@@ -25,12 +25,18 @@ void copyText(char* destination, std::size_t capacity, const std::string& source
     destination[count] = '\0';
 }
 
-bool zeusEndpoint(std::string& host, std::uint16_t& port) {
+bool zeusEndpoint(std::string& host, std::uint16_t& port,
+                  const std::string& overrideAddress = {}) {
     char configured[256]{};
-    const DWORD length = GetEnvironmentVariableA("VAPE_ZEUS_ADDRESS", configured,
-        static_cast<DWORD>(std::size(configured)));
-    const std::string address = length > 0 && length < std::size(configured)
-        ? std::string(configured, length) : "127.0.0.1:8091";
+    std::string address;
+    if (!overrideAddress.empty()) {
+        address = overrideAddress;
+    } else {
+        const DWORD length = GetEnvironmentVariableA("VAPE_ZEUS_ADDRESS", configured,
+            static_cast<DWORD>(std::size(configured)));
+        address = length > 0 && length < std::size(configured)
+            ? std::string(configured, length) : "127.0.0.1:8091";
+    }
     const auto separator = address.find_last_of(':');
     if (separator == std::string::npos || separator == 0 ||
             separator + 1 == address.size()) {
@@ -372,7 +378,8 @@ cleanup:
 
 bool InjectionCoordinator::injectProductDll(std::uint32_t processId,
     const std::wstring& dllPath, std::uint16_t controllerPort,
-    const std::string& serviceHttpBase, std::wstring& error) {
+    const std::string& serviceHttpBase, std::wstring& error,
+    const std::string& zeusAddress) {
     if (controllerPort == 0) {
         error = ls(Ls::ControlPortUnavailable);
         return false;
@@ -384,7 +391,7 @@ bool InjectionCoordinator::injectProductDll(std::uint32_t processId,
     }
     std::string serviceZeusHost;
     std::uint16_t serviceZeusPort = 0;
-    if (!zeusEndpoint(serviceZeusHost, serviceZeusPort)) {
+    if (!zeusEndpoint(serviceZeusHost, serviceZeusPort, zeusAddress)) {
         error = ls(Ls::ZeusAddressFormat);
         return false;
     }

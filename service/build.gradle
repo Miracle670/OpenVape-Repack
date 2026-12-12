@@ -1,0 +1,79 @@
+// 独立进程版服务端（REST + Zeus）的打包脚本。
+//
+// 只编译 gg/vape/service/**，源码仍来自 ../src/main/java（不复制，避免两份不一致）。
+// 产物是自包含的 fat jar：netty 4.1.118 + gson 与业务类全部打进去，运行时除 JDK 外零依赖。
+
+plugins {
+    id 'java'
+}
+
+group = 'gg.vape.service'
+
+// 版本直接读根工程的 build.gradle，避免两处各写一份而漂移。
+def rootBuildFile = file('../build.gradle')
+def versionMatcher = rootBuildFile.exists()
+        ? (rootBuildFile.getText('UTF-8') =~ /(?m)^version\s*=\s*'([^']+)'/)
+        : null
+version = (versionMatcher && versionMatcher.find()) ? versionMatcher.group(1) : '0.0.0'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+sourceSets {
+    main {
+        java {
+            srcDirs = ['../src/main/java']
+            include 'gg/vape/service/**'
+        }
+        resources.srcDirs = []
+    }
+}
+
+dependencies {
+    // 与线上实际验证过的 0.1.0 服务端 jar 完全一致的依赖版本
+    implementation 'io.netty:netty-all:4.1.118.Final'
+    implementation 'com.google.code.gson:gson:2.11.0'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    // 源文件含中文注释，必须显式指定 UTF-8
+    options.encoding = 'UTF-8'
+    options.release = 17
+    options.compilerArgs << '-Xlint:-options'
+}
+
+// 普通 jar 只含业务类、缺 netty/gson，不能直接运行，因此关掉只留 fatJar。
+tasks.named('jar') {
+    enabled = false
+}
+
+def fatJar = tasks.register('fatJar', Jar) {
+    group = 'build'
+    description = '打包可直接 java -jar 运行的服务端（含 netty / gson）'
+    archiveFileName = "Vape-v${project.version}-Service.jar"
+    destinationDirectory = layout.buildDirectory.dir('libs')
+
+    manifest {
+        attributes(
+                'Main-Class': 'gg.vape.service.VapeServiceApplication',
+                'Implementation-Title': 'Vape Service',
+                'Implementation-Version': project.version)
+    }
+
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from sourceSets.main.output
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+
+    // 依赖 jar 的清单/签名/模块描述不能一起塞进 fat jar
+    exclude 'META-INF/MANIFEST.MF'
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+    exclude 'module-info.class', 'META-INF/versions/**/module-info.class'
+}
+
+tasks.named('build') {
+    dependsOn fatJar
+}

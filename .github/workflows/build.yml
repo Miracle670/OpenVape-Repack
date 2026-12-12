@@ -97,6 +97,13 @@ jobs:
         shell: pwsh
         run: ctest --test-dir build/native -C Release --output-on-failure
 
+      # 独立进程版服务端：嵌套构建（service/ 有自己的 settings.gradle），
+      # 只编译 gg/vape/service，用 netty 4.1.118 + Java 17 打成自包含 jar。
+      # 与注入载荷互不影响，注入载荷那边仍是 netty 4.0.23 + Java 8。
+      - name: 构建独立服务端
+        shell: pwsh
+        run: .\gradlew.bat -p service fatJar --stacktrace
+
       - name: 上传 Java 注入载荷
         uses: actions/upload-artifact@v4
         with:
@@ -110,5 +117,13 @@ jobs:
         with:
           name: vape-windows-x64
           path: build/injection/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 上传独立服务端
+        uses: actions/upload-artifact@v4
+        with:
+          name: vape-service
+          path: service/build/libs/*-Service.jar
           if-no-files-found: error
           retention-days: 30

@@ -21,6 +21,22 @@ enum class ControllerPage {
     Error
 };
 
+// Where the loader points the injected client at.
+//
+// Local keeps the historical behaviour: no service process exists, the loader
+// hands the bootstrap a locally generated token and the in-game client
+// registers its own account against the loopback service if one happens to be
+// running.
+//
+// Remote makes the loader talk to a service the user runs themselves: the
+// address and ports come from the connection panel, the loader verifies them
+// before injection and forwards the real access token plus the remote Zeus
+// endpoint into the game process.
+enum class ServiceMode {
+    Local,
+    Remote
+};
+
 struct MinecraftProcess {
     std::uint32_t pid{};
     std::wstring title;
@@ -81,12 +97,40 @@ public:
     void autoLoginToService();
     bool loginToService();
 
+    // Connection mode picked in the footer dropdown. Switching to Local
+    // restores the loopback base URL and drops any remote credentials.
+    ServiceMode serviceMode() const;
+    void setServiceMode(ServiceMode mode);
+
+    // Editable fields of the connection panel. Host accepts "1.2.3.4",
+    // "http://1.2.3.4" or a DNS name; both ports are decimal text so the UI can
+    // keep whatever the user typed, including an invalid intermediate state.
+    std::wstring& remoteHost();
+    std::wstring& remotePort();
+    std::wstring& remoteZeusPort();
+
+    // True once the address below was verified against the running service.
+    bool remoteVerified() const;
+    void clearRemoteVerification();
+    // "http://<host>:<port>" as it will be handed to the injected client. Used
+    // by the UI to echo the resolved endpoint under the fields.
+    std::wstring remoteEndpointText() const;
+
+    // Probes GET /health and then POSTs the typed account to /loader/login.
+    // On success the returned token becomes the bootstrap token and the remote
+    // endpoints are stored; on failure status() carries the localised reason.
+    // This performs blocking network I/O and must not run on the window thread.
+    bool verifyRemoteService();
+
 private:
     static std::string httpPost(const wchar_t* host, const wchar_t* path,
         const std::string& body);
     static std::string httpPostJson(const std::wstring& baseUrl,
         const wchar_t* path, const std::string& body);
+    static std::string httpGet(const std::wstring& baseUrl, const wchar_t* path);
     static std::string jsonString(const std::string& json, const char* key);
+    std::wstring remoteBaseUrl() const;
+    std::wstring remoteZeusAddress() const;
     bool materializeEmbeddedDll(std::uint32_t processId, std::wstring& output);
     void initializeAutoInject();
     void tickAutoInject();
@@ -105,6 +149,11 @@ private:
     std::vector<std::uint32_t> injectedProcesses_;
     std::string accessToken_;
     std::wstring serviceHttpBase_;
+    ServiceMode serviceMode_{ServiceMode::Local};
+    std::wstring remoteHost_{L"127.0.0.1"};
+    std::wstring remotePort_{L"8080"};
+    std::wstring remoteZeusPort_{L"8091"};
+    bool remoteVerified_{};
     LocalControllerService service_;
     bool cachePreference_{};
     int loadingStage_{};

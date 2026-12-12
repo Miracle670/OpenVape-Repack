@@ -25,8 +25,14 @@ public final class VapeServiceApplication {
             return;
         }
         FileStore store = new FileStore(config.dataFile());
-        LegacyHttpServer httpServer = new LegacyHttpServer(config.bindAddress(), config.httpPort(), store);
-        ZeusServer zeusServer = new ZeusServer(config.bindAddress(), config.zeusPort(), store);
+        // Passing the same port for both options means "serve REST and Zeus on a
+        // single socket": the netty listener owns the port and the HTTP router is
+        // attached to it, so nothing else is bound.
+        final boolean combined = config.httpPort() == config.zeusPort();
+        final LegacyHttpServer httpServer = new LegacyHttpServer(config.bindAddress(),
+                combined ? 0 : config.httpPort(), store);
+        final ZeusServer zeusServer = new ZeusServer(config.bindAddress(),
+                config.zeusPort(), store, combined ? httpServer : null);
 
         httpServer.start();
         zeusServer.start();
@@ -35,9 +41,15 @@ public final class VapeServiceApplication {
             zeusServer.close();
         }, "vape-service-shutdown"));
 
-        System.out.printf("Vape experimental service started: http://%s:%d, zeus://%s:%d, data=%s%n",
-                config.bindAddress(), config.httpPort(), config.bindAddress(), config.zeusPort(),
-                config.dataFile().toAbsolutePath());
+        if (combined) {
+            System.out.printf("Vape experimental service started: http+zeus://%s:%d (single port), data=%s%n",
+                    config.bindAddress(), config.zeusPort(),
+                    config.dataFile().toAbsolutePath());
+        } else {
+            System.out.printf("Vape experimental service started: http://%s:%d, zeus://%s:%d, data=%s%n",
+                    config.bindAddress(), config.httpPort(), config.bindAddress(), config.zeusPort(),
+                    config.dataFile().toAbsolutePath());
+        }
         new CountDownLatch(1).await();
     }
 
@@ -46,6 +58,8 @@ public final class VapeServiceApplication {
         output.println("  --bind-address <address>  Bind address (default: 127.0.0.1)");
         output.println("  --http-port <port>        HTTP port (default: 8080)");
         output.println("  --zeus-port <port>        Zeus port (default: 8091)");
+        output.println("                            Set both to the same value to serve HTTP");
+        output.println("                            and Zeus on a single socket.");
         output.println("  --data-file <path>        Data file (default: data/vape-service.json)");
         output.println("  --help                    Show this help");
     }

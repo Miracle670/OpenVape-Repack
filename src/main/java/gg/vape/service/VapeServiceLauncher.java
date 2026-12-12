@@ -74,8 +74,19 @@ public final class VapeServiceLauncher {
             int httpPort = findFreePort(bindAddress, port("VAPE_HTTP_PORT", DEFAULT_HTTP_PORT));
             int zeusPort = findFreePort(bindAddress, port("VAPE_ZEUS_PORT", DEFAULT_ZEUS_PORT));
 
-            LegacyHttpServer http = new LegacyHttpServer(bindAddress, httpPort, store);
-            ZeusServer zeus = new ZeusServer(bindAddress, zeusPort, store);
+            LegacyHttpServer http;
+            ZeusServer zeus;
+            // Probe results can coincide (both default ports busy, both fall back
+            // to the same candidate). In that case serve both protocols from the
+            // netty listener instead of failing to bind twice.
+            boolean combined = zeusPort == httpPort;
+            if (combined) {
+                http = new LegacyHttpServer(bindAddress, 0, store);
+                zeus = new ZeusServer(bindAddress, zeusPort, store, http);
+            } else {
+                http = new LegacyHttpServer(bindAddress, httpPort, store);
+                zeus = new ZeusServer(bindAddress, zeusPort, store);
+            }
 
             http.start();
             try {
@@ -91,8 +102,11 @@ public final class VapeServiceLauncher {
 
             httpServer = http;
             zeusServer = zeus;
-            System.out.println("[Vape] experimental service started: http://" + bindAddress + ":" + http.port()
-                    + ", zeus://" + bindAddress + ":" + zeus.port() + ", data=" + dataFile.toAbsolutePath());
+            String endpoint = combined
+                    ? "http+zeus://" + bindAddress + ":" + zeusPort + " (single port)"
+                    : "http://" + bindAddress + ":" + http.port() + ", zeus://" + bindAddress + ":" + zeus.port();
+            System.out.println("[Vape] experimental service started: " + endpoint
+                    + ", data=" + dataFile.toAbsolutePath());
         } catch (Throwable failure) {
             httpServer = null;
             zeusServer = null;

@@ -10,7 +10,9 @@
 
 #include <memory>
 #include <string>
+#include <atomic>
 #include <chrono>
+#include <thread>
 #include <vector>
 
 class ControllerUi {
@@ -21,7 +23,14 @@ public:
     int run(int showCommand);
 
 private:
-    enum class Focus { None, Username, Password };
+    enum class Focus {
+        None,
+        Username,
+        Password,
+        RemoteHost,
+        RemoteHttpPort,
+        RemoteZeusPort
+    };
 
     static LRESULT CALLBACK windowProc(HWND window, UINT message,
         WPARAM wParam, LPARAM lParam);
@@ -63,6 +72,20 @@ private:
     // closes automatically once it moves away. Only shown on the process
     // selection page, which is where the auto-inject toggle belongs.
     void drawSettingsPanel(Gdiplus::Graphics& graphics);
+    // Footer dropdown that switches between the local (no service) and the
+    // user-run service. It slides upward when opened because it sits at the
+    // very bottom of the canvas.
+    void drawConnectionMode(Gdiplus::Graphics& graphics);
+    // Centred modal used in remote mode: account, password, address, both
+    // ports and the verify button.
+    void drawRemotePanel(Gdiplus::Graphics& graphics);
+    void drawInputField(Gdiplus::Graphics& graphics, float x, float y, float width,
+        float height, const std::wstring& placeholder, const std::wstring& value,
+        bool password, bool focused);
+    float remotePanelOffset() const;
+    void beginRemoteVerification();
+    void toggleConnectionDropdown();
+    void selectServiceMode(ServiceMode mode);
     float settingsPanelOffset() const;
     static float settingsPanelWidthStatic();
     bool pointerIn(float x, float y, float width, float height) const;
@@ -102,4 +125,14 @@ private:
     bool settingsToggleHovered_{};
     bool minimizeHovered_{};
     bool closeHovered_{};
+
+    // Connection mode dropdown (bottom of the process selection page).
+    bool connectionDropdownOpen_{};
+    float connectionDropdownProgress_{};
+    // Remote server panel. The verify request blocks on network I/O, so it runs
+    // on its own thread and reports back with WM_CONTROLLER_STATE.
+    bool remotePanelOpen_{};
+    float remotePanelProgress_{};
+    std::atomic<bool> remoteVerifying_{false};
+    std::thread remoteVerifyThread_;
 };

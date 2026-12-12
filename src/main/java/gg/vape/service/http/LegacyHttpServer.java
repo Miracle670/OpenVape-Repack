@@ -7,12 +7,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import gg.vape.config.ConfigJsonUtils;
 import gg.vape.service.store.AccountRecord;
 import gg.vape.service.store.AuthChallengeRecord;
 import gg.vape.service.store.FileStore;
+import gg.vape.service.store.JsonCopy;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
@@ -29,12 +28,23 @@ import java.util.concurrent.Executors;
 public final class LegacyHttpServer implements AutoCloseable {
     private final Gson gson = new GsonBuilder().serializeNulls().create();
     private final FileStore store;
+    // Null when the router runs behind the Zeus listener (single-port mode):
+    // the routing table is still used, but nothing is bound here.
     private final HttpServer server;
 
+    /**
+     * @param port HTTP port to bind, or {@code 0} to build a router only. The
+     *             single-port mode passes 0 and lets the netty listener feed
+     *             {@link #dispatch(HttpExchangeAdapter)} instead.
+     */
     public LegacyHttpServer(String bindAddress, int port, FileStore store) throws IOException {
         this.store = store;
+        if (port <= 0) {
+            this.server = null;
+            return;
+        }
         this.server = HttpServer.create(new InetSocketAddress(bindAddress, port), 64);
-        this.server.createContext("/", this::handle);
+        this.server.createContext("/", exchange -> handle(new JdkHttpExchange(exchange)));
         this.server.setExecutor(Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "vape-http");
             thread.setDaemon(true);
@@ -43,21 +53,35 @@ public final class LegacyHttpServer implements AutoCloseable {
     }
 
     public void start() {
-        server.start();
+        if (server != null) server.start();
     }
 
     public int port() {
-        return server.getAddress().getPort();
+        return server == null ? 0 : server.getAddress().getPort();
     }
 
     @Override
     public void close() {
-        server.stop(1);
+        if (server != null) server.stop(1);
     }
 
-    private void handle(HttpExchange exchange) throws IOException {
+    /**
+     * Entry point used by the netty listener. Routing, error handling and the
+     * terminal {@link HttpExchangeAdapter#close()} all live in {@link #handle},
+     * so both transports behave identically.
+     */
+    public void dispatch(HttpExchangeAdapter exchange) {
         try {
-            String path = exchange.getRequestURI().getPath();
+            handle(exchange);
+        } catch (IOException exception) {
+            // handle() already replied and closed; this is the close failing.
+            exception.printStackTrace();
+        }
+    }
+
+    private void handle(HttpExchangeAdapter exchange) throws IOException {
+        try {
+            String path = exchange.requestPath();
             if ("/health".equals(path)) {
                 sendJson(exchange, 200, object("status", "UP", "time", Instant.now().toString()));
                 return;
@@ -97,7 +121,7 @@ public final class LegacyHttpServer implements AutoCloseable {
         }
     }
 
-    private void handleGenerate(HttpExchange exchange) throws IOException {
+    private void handleGenerate(HttpExchangeAdapter exchange) throws IOException {
         requireMethod(exchange, "POST");
         Map<String, String> form = parseForm(readBody(exchange));
         AuthChallengeRecord challenge = store.createChallenge(
@@ -105,7 +129,7 @@ public final class LegacyHttpServer implements AutoCloseable {
         sendText(exchange, 200, "text/plain; charset=utf-8", challenge.challenge);
     }
 
-    private void handleLoaderLogin(HttpExchange exchange) throws IOException {
+    private void handleLoaderLogin(HttpExchangeAdapter exchange) throws IOException {
         requireMethod(exchange, "POST");
         JsonObject request = readJsonObject(exchange);
         String username = request.has("username") ? request.get("username").getAsString() : "";
@@ -117,7 +141,7 @@ public final class LegacyHttpServer implements AutoCloseable {
         sendJson(exchange, 200, response);
     }
 
-    private void handleProceed(HttpExchange exchange, String challenge) throws IOException {
+    private void handleProceed(HttpExchangeAdapter exchange, String challenge) throws IOException {
         requireMethod(exchange, "GET");
         if (!store.approveChallenge(challenge)) {
             sendText(exchange, 404, "text/html; charset=utf-8",
@@ -128,7 +152,7 @@ public final class LegacyHttpServer implements AutoCloseable {
                 "<!doctype html><title>Vape Auth</title><h1>Authentication complete</h1>");
     }
 
-    private void handleAuthStatus(HttpExchange exchange) throws IOException {
+    private void handleAuthStatus(HttpExchangeAdapter exchange) throws IOException {
         requireMethod(exchange, "POST");
         String challengeValue = parseForm(readBody(exchange)).get("token");
         Optional<AuthChallengeRecord> result = store.challenge(challengeValue);
@@ -144,7 +168,7 @@ public final class LegacyHttpServer implements AutoCloseable {
         sendJson(exchange, 200, response);
     }
 
-    private void handleLegacyApi(HttpExchange exchange, String relativePath) throws IOException {
+    private void handleLegacyApi(HttpExchangeAdapter exchange, String relativePath) throws IOException {
         List<String> parts = new ArrayList<>(Arrays.asList(relativePath.split("/")));
         parts.removeIf(String::isEmpty);
         if (parts.size() < 2) {
@@ -225,7 +249,7 @@ public final class LegacyHttpServer implements AutoCloseable {
     private JsonObject pagedProfiles() {
         JsonObject stored = store.publicProfiles();
         JsonArray content = new JsonArray();
-        stored.entrySet().forEach(entry -> content.add(ConfigJsonUtils.deepCopy(entry.getValue())));
+        stored.entrySet().forEach(entry -> content.add(JsonCopy.deepCopy(entry.getValue())));
         JsonObject page = new JsonObject();
         page.add("content", content);
         page.addProperty("last", true);
@@ -236,7 +260,7 @@ public final class LegacyHttpServer implements AutoCloseable {
         return page;
     }
 
-    private void handleAdmin(HttpExchange exchange, String path) throws IOException {
+    private void handleAdmin(HttpExchangeAdapter exchange, String path) throws IOException {
         requireMethod(exchange, "GET");
         if ("/admin/health".equals(path)) {
             sendJson(exchange, 200, object("status", "UP"));
@@ -247,7 +271,7 @@ public final class LegacyHttpServer implements AutoCloseable {
         }
     }
 
-    private void sendEnvelope(HttpExchange exchange, boolean successful, JsonElement data, String error)
+    private void sendEnvelope(HttpExchangeAdapter exchange, boolean successful, JsonElement data, String error)
             throws IOException {
         JsonObject response = new JsonObject();
         response.addProperty("successful", successful);
@@ -260,19 +284,19 @@ public final class LegacyHttpServer implements AutoCloseable {
         sendJson(exchange, 200, response);
     }
 
-    private static void requireMethod(HttpExchange exchange, String expected) {
-        if (!expected.equalsIgnoreCase(exchange.getRequestMethod())) {
+    private static void requireMethod(HttpExchangeAdapter exchange, String expected) {
+        if (!expected.equalsIgnoreCase(exchange.requestMethod())) {
             throw new IllegalArgumentException("Expected " + expected + " request");
         }
     }
 
-    private JsonElement readJson(HttpExchange exchange) throws IOException {
+    private JsonElement readJson(HttpExchangeAdapter exchange) throws IOException {
         String body = readBody(exchange);
         return body.trim().isEmpty() ? JsonNull.INSTANCE
                 : new JsonParser().parse(body);
     }
 
-    private JsonObject readJsonObject(HttpExchange exchange) throws IOException {
+    private JsonObject readJsonObject(HttpExchangeAdapter exchange) throws IOException {
         JsonElement body = readJson(exchange);
         if (!body.isJsonObject()) {
             throw new IllegalArgumentException("Expected a JSON object");
@@ -280,11 +304,11 @@ public final class LegacyHttpServer implements AutoCloseable {
         return body.getAsJsonObject();
     }
 
-    private static String readBody(HttpExchange exchange) throws IOException {
+    private static String readBody(HttpExchangeAdapter exchange) throws IOException {
         java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         int read;
-        java.io.InputStream input = exchange.getRequestBody();
+        java.io.InputStream input = exchange.requestBody();
         while ((read = input.read(buffer)) != -1) {
             output.write(buffer, 0, read);
         }
@@ -310,21 +334,21 @@ public final class LegacyHttpServer implements AutoCloseable {
         }
     }
 
-    private void sendJson(HttpExchange exchange, int status, JsonElement json) throws IOException {
+    private void sendJson(HttpExchangeAdapter exchange, int status, JsonElement json) throws IOException {
         sendText(exchange, status, "application/json; charset=utf-8", gson.toJson(json));
     }
 
-    private void sendError(HttpExchange exchange, int status, String message) throws IOException {
+    private void sendError(HttpExchangeAdapter exchange, int status, String message) throws IOException {
         sendJson(exchange, status, object("error", message));
     }
 
-    private static void sendText(HttpExchange exchange, int status, String contentType, String body)
+    private static void sendText(HttpExchangeAdapter exchange, int status, String contentType, String body)
             throws IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", contentType);
-        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.setResponseHeader("Content-Type", contentType);
+        exchange.setResponseHeader("Cache-Control", "no-store");
         exchange.sendResponseHeaders(status, bytes.length);
-        exchange.getResponseBody().write(bytes);
+        exchange.responseBody().write(bytes);
     }
 
     private JsonObject object(String... entries) {

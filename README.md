@@ -326,11 +326,11 @@ JDK 17 / 21 / 25 都能跑；JDK 8 会报 `UnsupportedClassVersionError`。
 
 ```bash
 # 单端口（推荐）：REST 与 Zeus 都在 8080，只需对外开放一个口
-java -jar Vape-v4.21.63-Service.jar --http-port 8080 --zeus-port 8080
+java -jar Vape-v4.21.67-Service.jar --http-port 8080 --zeus-port 8080
 
 # 双端口（与进程内模式的默认布局一致）
-java -jar Vape-v4.21.63-Service.jar
-java -jar Vape-v4.21.63-Service.jar --http-port 9080 --zeus-port 9091
+java -jar Vape-v4.21.67-Service.jar
+java -jar Vape-v4.21.67-Service.jar --http-port 9080 --zeus-port 9091
 ```
 
 | 参数 | 等价环境变量 | 默认值 | 说明 |
@@ -390,7 +390,7 @@ HTTP 编解码器与聚合器，否则按 Zeus 帧解析。
 #!/bin/bash
 JAVA="./zulu25/bin/java"
 
-"$JAVA" -Xmx256M -jar "./modsdata/Vape-v4.21.63-Service.jar" \
+"$JAVA" -Xmx256M -jar "./modsdata/Vape-v4.21.67-Service.jar" \
   --http-port 15487 --zeus-port 15487 \
   --bind-address 0.0.0.0 \
   --data-file "./modsdata/vape-service.json" \

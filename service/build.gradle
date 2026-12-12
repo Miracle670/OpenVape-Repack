@@ -10,11 +10,12 @@ plugins {
 group = 'gg.vape.service'
 
 // 版本直接读根工程的 build.gradle，避免两处各写一份而漂移。
-def rootBuildFile = file('../build.gradle')
-def versionMatcher = rootBuildFile.exists()
-        ? (rootBuildFile.getText('UTF-8') =~ /(?m)^version\s*=\s*'([^']+)'/)
-        : null
-version = (versionMatcher && versionMatcher.find()) ? versionMatcher.group(1) : '0.0.0'
+def rootBuildText = file('../build.gradle').getText('UTF-8')
+// 注意：Matcher 不能被当作布尔值直接用 —— Groovy 的真值判断会自动调 find()，
+// 之后再 find() 就落到第二个匹配（没有）→ 版本号变成 0.0.0。这里只 find 一次。
+def rootVersionMatcher = rootBuildText =~ /(?m)^version\s*=\s*'([^']+)'/
+def rootVersionValue = rootVersionMatcher.find() ? rootVersionMatcher.group(1) : null
+version = rootVersionValue ?: '0.0.0'
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17

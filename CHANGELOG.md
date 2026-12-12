@@ -1,6 +1,6 @@
 # 更新日志
 
-## 未发布
+## v4.21.67 (2026-12-12)
 
 **新增：加载器「本地使用 / 自建服务端」切换；服务端支持单端口；Release 附带独立服务端 jar**
 
@@ -17,6 +17,9 @@
 
 ### 调整
 
+- **版本号统一为 4.21.67**：`build.gradle` 的 `version` 升级后，产物名（`Vape-v4.21.67.exe`）、
+  Release 标签（`v4.21.67`）、独立服务端 jar（`Vape-v4.21.67-Service.jar`）随之变化；
+  原生 DLL 仍为 `Vape-v4.21Native.dll`（跟 4.21 产品线，不跟补丁号）。
 - 服务端不再依赖客户端的 `ConfigJsonUtils`，改用 `service/store/JsonCopy`（递归深拷贝），
   使 `gg/vape/service` 可以脱离客户端单独编译打包。
 - `LegacyHttpServer` 的路由层与 `com.sun.net.httpserver.HttpExchange` 解耦为

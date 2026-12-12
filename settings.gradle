@@ -1,0 +1,31 @@
+import org.gradle.util.GradleVersion
+import org.gradle.api.initialization.resolve.RepositoriesMode
+
+// 依赖与插件全部优先走国内镜像，官方源放在最后兜底。
+// 顺序有意义：Gradle 按声明顺序逐个查找，命中即停；某个镜像缺包会自动继续查下一个。
+pluginManagement {
+    repositories {
+        maven { name = 'AliyunGradlePlugin'; url = 'https://maven.aliyun.com/repository/gradle-plugin' }
+        maven { name = 'AliyunPublic'; url = 'https://maven.aliyun.com/repository/public' }
+        maven { name = 'HuaweiMirror'; url = 'https://repo.huaweicloud.com/repository/maven/' }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    // 项目内不允许再声明 repositories，所有依赖统一走下面这份列表
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        maven { name = 'AliyunPublic'; url = 'https://maven.aliyun.com/repository/public' }
+        maven { name = 'HuaweiMirror'; url = 'https://repo.huaweicloud.com/repository/maven/' }
+        mavenCentral()
+    }
+}
+
+if (GradleVersion.current().version != '8.8') {
+    throw new GradleException("This recovery project requires Gradle 8.8; found "
+            + GradleVersion.current().version)
+}
+
+rootProject.name = 'vape421-product-recovery'

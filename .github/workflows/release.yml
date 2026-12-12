@@ -1,0 +1,184 @@
+name: 构建并发布
+
+# 手工触发：构建 Windows x64 注入包，然后作为 Release 资产发布。
+# 如果只想下载不发布，用「构建（仅下载）」workflow。
+#
+# 产物未做代码签名（CI 没有证书，scripts/sign-native.ps1 检测不到证书时会
+# 静默跳过，不会失败）。需要签名版请在本机用 Vape 证书构建后手工上传。
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release 标签。留空则自动用 v<build.gradle 里的 version>'
+        required: false
+        type: string
+      prerelease:
+        description: '标记为预发布'
+        required: false
+        type: boolean
+        default: false
+      no_obfuscation:
+        description: '跳过编译期类名混淆（更快，便于排查问题）'
+        required: false
+        type: boolean
+        default: false
+      author_note:
+        description: '（可选）写入 Release 页面的「作者提醒」。多段请用 | 分隔'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: 构建并发布
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      - name: 校验 Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: 配置 JDK 8（原生层 JNI / JVMTI 头文件）
+        id: setup-jdk8
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+          java-package: jdk
+
+      - name: 配置 JDK 17（Gradle 与 Java 载荷）
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 配置 Gradle 缓存
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 本次运行切回 Gradle 官方源
+        shell: pwsh
+        run: |
+          $path = 'gradle/wrapper/gradle-wrapper.properties'
+          $text = Get-Content $path -Raw
+          $text = $text -replace 'mirrors\.cloud\.tencent\.com/gradle/', 'services.gradle.org/distributions/'
+          Set-Content -Path $path -Value $text -NoNewline
+          Select-String -Path $path -Pattern '^distributionUrl'
+
+      - name: 构建 Java 载荷
+        shell: pwsh
+        run: |
+          # 用数组 splatting：$flag 为空字符串时会被当成一个空参数传给 gradlew，
+          # Gradle 会报「Task '' not found」。
+          $flags = @('build', 'verifyInjectionPayload')
+          if ('${{ inputs.no_obfuscation }}' -eq 'true') { $flags += '-PnoObfuscation' }
+          $flags += '--stacktrace'
+          .\gradlew.bat @flags
+
+      - name: 构建 Windows x64 注入包
+        shell: pwsh
+        run: |
+          $flags = @('prepareInjectionBundle', '-PtargetRelease=8',
+                     "-PnativeJavaHome=${{ steps.setup-jdk8.outputs.path }}")
+          if ('${{ inputs.no_obfuscation }}' -eq 'true') { $flags += '-PnoObfuscation' }
+          $flags += '--stacktrace'
+          .\gradlew.bat @flags
+
+      - name: 运行原生组件测试
+        shell: pwsh
+        run: ctest --test-dir build/native -C Release --output-on-failure
+
+      - name: 解析版本与标签
+        id: meta
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path build.gradle -Pattern "^version\s*=\s*'([^']+)'").Matches[0].Groups[1].Value
+          if (-not $version) { throw '无法从 build.gradle 读取 version' }
+          $tag = '${{ inputs.tag }}'.Trim()
+          if (-not $tag) { $tag = "v$version" }
+          Write-Host "version=$version  tag=$tag"
+          # 必须用无 BOM 的 UTF-8：GITHUB_OUTPUT 若带 BOM，第一步输出名会变成
+          # "\ufeffversion"，后续 steps.*.outputs.version 全部解析不到。
+          "version=$version"        | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
+          "tag=$tag"                | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
+          "exe=Vape-v$version.exe"  | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
+
+      - name: 检查产物
+        shell: pwsh
+        run: |
+          $dir = 'build/injection'
+          if (-not (Test-Path $dir)) { throw "缺少产物目录 $dir" }
+          Get-ChildItem $dir | ForEach-Object { "{0,-34} {1,10:N0} bytes" -f $_.Name, $_.Length }
+          $exe = Join-Path $dir '${{ steps.meta.outputs.exe }}'
+          if (-not (Test-Path $exe)) { throw "缺少注入器 $exe" }
+          if (-not (Test-Path (Join-Path $dir 'Vape-v4.21Native.dll'))) { throw '缺少 Vape-v4.21Native.dll' }
+
+      - name: 生成发布说明
+        id: notes
+        shell: pwsh
+        env:
+          # 用环境变量传递，避免输入里的引号/换行破坏 PowerShell 字符串
+          AUTHOR_NOTE: ${{ inputs.author_note }}
+        run: |
+          $version = '${{ steps.meta.outputs.version }}'
+          $exe     = '${{ steps.meta.outputs.exe }}'
+          $lines = @(
+            "**Vape $version** — Windows x64 注入包",
+            "",
+            "| 文件 | 说明 |",
+            "| --- | --- |",
+            "| ``$exe`` | GUI 加载器，内嵌 DLL / 图标 / 全部资源，单文件可运行 |",
+            "| ``Vape-v4.21Native.dll`` | 原生注入库。放在 exe 同目录时优先使用它，否则自动解压内嵌副本 |",
+            "| ``*-injection.jar`` | Java 载荷，单独取用或调试时下载 |",
+            "",
+            "用法：双击打开 GUI，选择 Minecraft 进程注入；或命令行 ``$exe -nogui [pid]``。",
+            "",
+            "> 本资产由 GitHub Actions 构建，**未做代码签名**（CI 无证书）。",
+            "> 仅限单机与私人服务器使用，公开服务器使用违反其规则。"
+          )
+
+          $note = "$env:AUTHOR_NOTE".Trim()
+          if ($note) {
+            # 输入框是单行的，多段用 | 分隔；每段渲染成 Markdown 引用块
+            $paragraphs = $note -split '\|' |
+              ForEach-Object { $_.Trim() } |
+              Where-Object { $_ -ne '' }
+            if ($paragraphs.Count -gt 0) {
+              $lines += ""
+              $lines += "---"
+              $lines += ""
+              $lines += "### 作者提醒"
+              $lines += ""
+              foreach ($p in $paragraphs) { $lines += "> $p" }
+            }
+          }
+
+          $path = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          ($lines -join "`n") | Out-File -FilePath $path -Encoding utf8NoBOM -NoNewline
+          "path=$path" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
+          Write-Host "---- release notes ----"
+          Get-Content $path | Write-Host
+
+      - name: 发布到 Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Vape ${{ steps.meta.outputs.tag }}
+          body_path: ${{ steps.notes.outputs.path }}
+          files: |
+            build/injection/${{ steps.meta.outputs.exe }}
+            build/injection/Vape-v4.21Native.dll
+            build/libs/*-injection.jar
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          prerelease: ${{ inputs.prerelease }}
+          generate_release_notes: false

@@ -1,0 +1,114 @@
+name: 构建（仅下载）
+
+# 只构建、不发布。产物以 artifact 形式挂在本次运行页面底部，保留 30 天。
+# 想发布到 Releases 请用「构建并发布」workflow。
+
+on:
+  workflow_dispatch:
+    inputs:
+      no_obfuscation:
+        description: '跳过编译期类名混淆（更快，便于排查问题）'
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Windows x64 构建
+    runs-on: windows-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      # windows-latest 自带 VS 2022（MSVC v143）+ CMake + Windows SDK，
+      # 原生层要求 MSVC x64（native/CMakeLists.txt 第 13 行硬性校验）。
+
+      - name: 校验 Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: 配置 JDK 8（原生层 JNI / JVMTI 头文件）
+        id: setup-jdk8
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+          java-package: jdk
+
+      - name: 配置 JDK 17（Gradle 与 Java 载荷）
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 配置 Gradle 缓存
+        uses: gradle/actions/setup-gradle@v4
+
+      # 仓库里的 gradle-wrapper.properties 指向腾讯云镜像（为国内本地构建提速）。
+      # GitHub runner 在海外，改回官方源反而更快，且避免镜像站限速导致超时。
+      # 只影响本次运行的临时工作区，不提交回仓库。
+      - name: 本次运行切回 Gradle 官方源
+        shell: pwsh
+        run: |
+          $path = 'gradle/wrapper/gradle-wrapper.properties'
+          $text = Get-Content $path -Raw
+          $text = $text -replace 'mirrors\.cloud\.tencent\.com/gradle/', 'services.gradle.org/distributions/'
+          Set-Content -Path $path -Value $text -NoNewline
+          Select-String -Path $path -Pattern '^distributionUrl'
+
+      - name: 构建 Java 载荷
+        shell: pwsh
+        run: |
+          # 用数组 splatting 而不是直接拼变量：$flag 为空字符串时会被当成一个
+          # 空参数传给 gradlew，Gradle 会报「Task '' not found」。
+          $flags = @('build', 'verifyInjectionPayload')
+          if ('${{ inputs.no_obfuscation }}' -eq 'true') { $flags += '-PnoObfuscation' }
+          $flags += '--stacktrace'
+          .\gradlew.bat @flags
+
+      - name: 构建 Windows x64 注入包
+        shell: pwsh
+        run: |
+          $flags = @('prepareInjectionBundle', '-PtargetRelease=8',
+                     "-PnativeJavaHome=${{ steps.setup-jdk8.outputs.path }}")
+          if ('${{ inputs.no_obfuscation }}' -eq 'true') { $flags += '-PnoObfuscation' }
+          $flags += '--stacktrace'
+          .\gradlew.bat @flags
+
+      - name: 运行原生组件测试
+        shell: pwsh
+        run: ctest --test-dir build/native -C Release --output-on-failure
+
+      - name: 上传 Java 注入载荷
+        uses: actions/upload-artifact@v4
+        with:
+          name: java-injection-payload
+          path: build/libs/*-injection.jar
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 上传 Windows x64 注入包
+        uses: actions/upload-artifact@v4
+        with:
+          name: vape-windows-x64
+          path: build/injection/
+          if-no-files-found: error
+          retention-days: 30

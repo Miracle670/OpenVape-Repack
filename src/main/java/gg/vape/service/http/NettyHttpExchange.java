@@ -91,7 +91,8 @@ final class NettyHttpExchange implements HttpExchangeAdapter {
         // Header names as literals, not HttpHeaderNames/HttpHeaderValues: those
         // constants only exist in netty 4.1, while the same source is also
         // compiled against the 4.0.23 that ships with the 1.8.9 payload.
-        full.headers().setInt("Content-Length", payload.length);
+        // set() rather than setInt(): the typed setter is 4.1-only as well.
+        full.headers().set("Content-Length", payload.length);
         full.headers().set("Connection", "close");
         context.writeAndFlush(full).addListener(ChannelFutureListener.CLOSE);
     }

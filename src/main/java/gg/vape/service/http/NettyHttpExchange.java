@@ -38,8 +38,11 @@ final class NettyHttpExchange implements HttpExchangeAdapter {
 
     NettyHttpExchange(FullHttpRequest request, ChannelHandlerContext context) {
         this.context = context;
-        this.method = request.method().name();
-        this.path = new QueryStringDecoder(request.uri()).path();
+        // getMethod()/getUri(), not method()/uri(): the short names only exist
+        // in netty 4.1, while this source is also compiled against the 4.0.23
+        // that ships with the 1.8.9 payload. 4.1 keeps the old names.
+        this.method = request.getMethod().name();
+        this.path = new QueryStringDecoder(request.getUri()).path();
         // Snapshot the payload without touching readerIndex: the aggregator owns
         // the buffer and releases it once this handler returns.
         ByteBuf content = request.content();

@@ -17,6 +17,7 @@ Vape 4.21 的 Java 层与 Windows x64 原生桥接层研究性恢复工程，附
 - 使用本项目前，**必须已拥有 Vape 的合法授权**
 - 使用者需自行确保遵守当地法律、软件许可协议及服务器规则
 - 项目作者不对使用者的违规行为承担任何责任
+- 本项目是[OpenVape原版](https://gitee.com/OpenVape/VapeV4.21)的一个分支，基于[单文件版](https://github.com/RSSeeker/Vape-v4)改造
 
 ## 独立性声明
 

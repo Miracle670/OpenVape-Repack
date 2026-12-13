@@ -32,6 +32,11 @@ typedef char Vape421BootstrapV2_size_must_be_424[
 
 int vape_loader_bootstrap_initialize(void);
 const char *vape_loader_access_token(void);
+/* 共享块里的在线配置；空字符串表示没有（Java 侧会回退到环境变量/默认值）。
+ * 之所以不依赖环境变量：SetEnvironmentVariable 在 JVM 启动之后才调用，
+ * 而 java.lang.ProcessEnvironment 早已缓存了启动时的快照。 */
+const char *vape_loader_online_base(void);
+const char *vape_loader_zeus_address(void);
 int vape_loader_bootstrap_failed(void);
 void vape_loader_report_progress(int step);
 void vape_loader_report_completed(void);

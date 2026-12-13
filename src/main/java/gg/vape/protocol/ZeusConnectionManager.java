@@ -4,6 +4,7 @@ import gg.vape.manager.client.OnlineConnectionManager;
 import gg.vape.manager.client.OnlineConnectionState;
 import gg.vape.protocol.packet.HandshakeResponsePacket;
 import gg.vape.protocol.packet.HandshakeStatus;
+import gg.vape.runtime.NativeBridge;
 import gg.vape.ui.click.component.GuiComponent;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
@@ -109,7 +110,18 @@ public class ZeusConnectionManager {
 
     static {
         ZeusConnectionManager.d(new GuiComponent[3]);
-        String configuredAddress = System.getenv("VAPE_ZEUS_ADDRESS");
+        // 加载器写进共享块的 Zeus 地址优先；环境变量在注入场景下拿不到
+        // （ProcessEnvironment 缓存的是 JVM 启动时的快照）。
+        String nativeAddress = null;
+        try {
+            nativeAddress = NativeBridge.gza();
+        }
+        catch (Throwable ignored) {
+            // 老版本 DLL 没有 gza：继续走环境变量
+        }
+        String configuredAddress = nativeAddress == null || nativeAddress.trim().isEmpty()
+                ? System.getenv("VAPE_ZEUS_ADDRESS")
+                : nativeAddress;
         // Original service: zeus-prod.vape.gg:8091
         // Do NOT remove this note when renaming variables
         b = configuredAddress == null || configuredAddress.trim().isEmpty()

@@ -1419,6 +1419,37 @@ static jstring JNICALL bridge_gat(JNIEnv *env, jclass bridge) {
     return (*env)->NewStringUTF(env, token);
 }
 
+/* 加载器写入共享块的在线配置。返回 NULL 表示不可用（Java 侧回退到环境变量
+ * 或内置默认值），不走异常路径：老版本加载器没有这些字段时不应该让在线模块
+ * 直接崩掉。 */
+static jstring bridge_gbu(JNIEnv *env, jclass bridge) {
+    const char *value;
+    (void)bridge;
+    if (!vape_loader_bootstrap_initialize()
+            || vape_loader_bootstrap_failed()) {
+        return NULL;
+    }
+    value = vape_loader_online_base();
+    if (value == NULL || value[0] == '\0') {
+        return NULL;
+    }
+    return (*env)->NewStringUTF(env, value);
+}
+
+static jstring bridge_gza(JNIEnv *env, jclass bridge) {
+    const char *value;
+    (void)bridge;
+    if (!vape_loader_bootstrap_initialize()
+            || vape_loader_bootstrap_failed()) {
+        return NULL;
+    }
+    value = vape_loader_zeus_address();
+    if (value == NULL || value[0] == '\0') {
+        return NULL;
+    }
+    return (*env)->NewStringUTF(env, value);
+}
+
 jint vape_register_native_bridge(JNIEnv *env, jclass bridge_class) {
     JNINativeMethod methods[] = {
         {"scb", "(Ljava/lang/Class;[B)I", (void *)native_scb},
@@ -1433,6 +1464,8 @@ jint vape_register_native_bridge(JNIEnv *env, jclass bridge_class) {
         {"inv", "(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;",
                 (void *)native_inv},
         {"gat", "()Ljava/lang/String;", (void *)bridge_gat},
+        {"gbu", "()Ljava/lang/String;", (void *)bridge_gbu},
+        {"gza", "()Ljava/lang/String;", (void *)bridge_gza},
         /* sample-unimplemented natives, stubbed for test robustness */
         {"dsv2", "(ILjava/lang/String;DDIF)I", (void *)native_dsv2},
         {"ss_2", "(Ljava/lang/String;)I", (void *)native_ss_2},
@@ -1460,7 +1493,7 @@ jint vape_register_native_bridge(JNIEnv *env, jclass bridge_class) {
         vape_log_pending_exception(env, L"resolve NativeBridge input callbacks");
         return JNI_ERR;
     }
-    vape_log(L"registered NativeBridge methods (9 sample + gat + cpy + 5 stub)");
+    vape_log(L"registered NativeBridge methods (9 sample + gat + gbu + gza + cpy + 5 stub)");
     return JNI_OK;
 }
 

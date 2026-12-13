@@ -549,7 +549,10 @@ public final class ExtensionManager {
     private static ScriptModule readModule(File file) throws Exception {
         JsonObject json;
         try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
-            json = JsonParser.parseReader(reader).getAsJsonObject();
+            // new JsonParser().parse(Reader) works on every Gson generation;
+            // JsonParser.parseReader(...) 是静态新 API，1.8.9 自带的 Gson 2.2.4
+            // 没有它，会抛 NoSuchMethodError（日志里出现过 "failed to load example.json"）。
+            json = new JsonParser().parse(reader).getAsJsonObject();
         }
         String fileName = file.getName();
         String fallback = fileName.substring(0, fileName.length() - ".json".length());

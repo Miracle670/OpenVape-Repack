@@ -7,6 +7,7 @@ import gg.vape.api.ApiResponse;
 import gg.vape.api.PublicProfileApi;
 import gg.vape.api.SettingsApi;
 import gg.vape.api.UserDataApi;
+import gg.vape.runtime.NativeBridge;
 import gg.vape.ui.click.component.GuiComponent;
 import java.util.concurrent.CompletableFuture;
 
@@ -81,6 +82,16 @@ public class ApiServices {
     }
 
     private static String resolveBaseUrl() {
+        // 优先用加载器通过共享块传进来的地址。环境变量在这里不可靠：
+        // 注入发生在 JVM 启动之后，而 ProcessEnvironment 早已缓存了旧快照。
+        try {
+            String nativeBase = NativeBridge.gbu();
+            if (nativeBase != null && !nativeBase.trim().isEmpty()) {
+                return nativeBase.trim().replaceAll("/+$", "");
+            }
+        } catch (Throwable ignored) {
+            // 老版本 DLL 没有 gbu：继续走环境变量
+        }
         String configured = System.getenv("VAPE_ONLINE_BASE_URL");
         // Original service: https://online.vape.gg
         return configured == null || configured.trim().isEmpty()

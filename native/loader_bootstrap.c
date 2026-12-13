@@ -21,6 +21,12 @@ static volatile LONG g_token_state = VAPE421_TOKEN_UNINITIALIZED;
 static SOCKET g_controller_socket = INVALID_SOCKET;
 static int g_winsock_started = 0;
 static char g_access_token[512] = "0";
+// 加载器写进共享块的在线配置。Java 侧不能靠环境变量拿这两项：
+// SetEnvironmentVariableA 在 JVM 已启动之后才执行，而 ProcessEnvironment
+// 在 JVM 启动时就把环境快照缓存下来了，System.getenv() 永远看不到新值。
+// 因此这里额外保留一份，通过 NativeBridge.gbu()/gza() 直接给 Java。
+static char g_online_base[256];
+static char g_zeus_address[160];
 
 static void object_name(wchar_t *output, size_t capacity,
         const wchar_t *kind, DWORD process_id) {
@@ -195,6 +201,9 @@ static BOOL CALLBACK initialize_bootstrap(
             _snprintf_s(zeus_address, sizeof(zeus_address), _TRUNCATE,
                     "%s:%u", block->service_zeus_host,
                     (unsigned int)block->service_zeus_port);
+            strcpy_s(g_online_base, sizeof(g_online_base),
+                    block->service_http_base);
+            strcpy_s(g_zeus_address, sizeof(g_zeus_address), zeus_address);
             if (SetEnvironmentVariableA("VAPE_ONLINE_BASE_URL",
                         block->service_http_base)
                     && SetEnvironmentVariableA("VAPE_ZEUS_ADDRESS",
@@ -234,6 +243,14 @@ int vape_loader_bootstrap_initialize(void) {
 
 const char *vape_loader_access_token(void) {
     return g_access_token;
+}
+
+const char *vape_loader_online_base(void) {
+    return g_online_base;
+}
+
+const char *vape_loader_zeus_address(void) {
+    return g_zeus_address;
 }
 
 int vape_loader_bootstrap_failed(void) {
@@ -285,6 +302,8 @@ void vape_loader_bootstrap_clear(void) {
     AcquireSRWLockExclusive(&g_controller_lock);
     close_controller_locked();
     SecureZeroMemory(g_access_token, sizeof(g_access_token));
+    SecureZeroMemory(g_online_base, sizeof(g_online_base));
+    SecureZeroMemory(g_zeus_address, sizeof(g_zeus_address));
     InterlockedExchange(&g_token_state, VAPE421_TOKEN_UNINITIALIZED);
     ReleaseSRWLockExclusive(&g_controller_lock);
 }

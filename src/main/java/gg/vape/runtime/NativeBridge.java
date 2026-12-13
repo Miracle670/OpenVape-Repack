@@ -312,6 +312,15 @@ public class NativeBridge {
     //GetAccessToken
     public static native String gat();
 
+    //GetOnlineBaseUrl：加载器写进共享块的 REST 基址（含协议与端口）。
+    //之所以不读环境变量：SetEnvironmentVariable 是在 JVM 启动后才执行的，
+    //而 java.lang.ProcessEnvironment 缓存了启动那一刻的快照，System.getenv()
+    //永远看不到加载器后来设置的值。返回 null 表示没有（回退到环境变量/默认值）。
+    public static native String gbu();
+
+    //GetZeusAddress：同上，格式 host:port。
+    public static native String gza();
+
     //GetClassObjects
     //Java Layer Unused
     //since I hate jvmti, so I'm not going to implement this

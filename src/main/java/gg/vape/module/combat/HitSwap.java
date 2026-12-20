@@ -22,6 +22,7 @@ import gg.vape.value.BooleanValue;
 import gg.vape.value.LimitValue;
 import gg.vape.wrapper.impl.EnchantmentHelper;
 import gg.vape.wrapper.impl.Entity;
+import gg.vape.wrapper.impl.EntityLivingBase;
 import gg.vape.wrapper.impl.EntityOtherPlayerMP;
 import gg.vape.wrapper.impl.EntityPlayerSP;
 import gg.vape.wrapper.impl.EnumHand;
@@ -32,6 +33,7 @@ import gg.vape.wrapper.impl.ItemStack;
 import gg.vape.wrapper.impl.Minecraft;
 import gg.vape.wrapper.impl.RayTraceResult;
 import java.util.Arrays;
+import java.util.Locale;
 
 public class HitSwap
 extends Mod {
@@ -181,8 +183,14 @@ extends Mod {
         if (stack == null || stack.isNull() || stack.getItem().isNull()) {
             return false;
         }
-        String id = stack.f();
-        return id != null && id.toLowerCase().contains("spear");
+        // 1.21+ 的 stack.f() 走 getDescriptionId（如 item.minecraft.netherite_spear），
+        // 再兜底比对物品注册名（如 minecraft:netherite_spear），木/石/铜/铁/金/钻石/下界合金矛都能匹配
+        String translationKey = stack.f();
+        if (translationKey != null && translationKey.toLowerCase(Locale.ROOT).contains("spear")) {
+            return true;
+        }
+        String registryName = String.valueOf(stack.getItem().getObject()).toLowerCase(Locale.ROOT);
+        return registryName.contains("spear");
     }
 
     /**
@@ -208,10 +216,16 @@ extends Mod {
             return;
         }
         Entity hitEntity = spearHit.getEntity();
-        if (!hitEntity.isInstance(MappedClasses.lG) || hitEntity.M$src$Z$ff28xj()) {
+        // 任何存活的生物实体（玩家、铁傀儡、动物、怪物等），不再只限其它玩家
+        if (!hitEntity.isInstance(MappedClasses.zm) || hitEntity.M$src$Z$ff28xj()) {
             return;
         }
-        if (Vape.INSTANCE.getFriendManager().isFriend(new EntityOtherPlayerMP(hitEntity.getObject()))) {
+        EntityLivingBase living = new EntityLivingBase(hitEntity.getObject());
+        if (living.w$src$F$15l9epb() <= 0.0f) {
+            return;
+        }
+        if (hitEntity.isInstance(MappedClasses.lG)
+                && Vape.INSTANCE.getFriendManager().isFriend(new EntityOtherPlayerMP(hitEntity.getObject()))) {
             return;
         }
         cancellation.setCancelled(true);
@@ -387,7 +401,7 @@ extends Mod {
         this.axes = BooleanValue.create(this, "Axes", true);
         this.swords = BooleanValue.create(this, "Swords", false);
         this.spear = BooleanValue.create(this, "Spear", false,
-                "Quick-swaps to a spear for its extended attack range when attacking an enemy within 5 blocks");
+                "Quick-swaps to a spear for its extended attack range when attacking any mob or player within 5 blocks");
         this.allowedItems = LimitValue.create(this, "bs-alloweditems", "Allowed Items", LimitValue.ALLOW_LIST_COLOR, Arrays.asList(new ItemLimitData("swords")));
         this.addValue(this.maces, this.smashOnly, this.breachMaces, this.densityMaces, this.stunSlam, this.axes, this.swords);
         // 长矛是 1.21.11 才加入的武器：该开关只在 1.21.11 及以上版本显示

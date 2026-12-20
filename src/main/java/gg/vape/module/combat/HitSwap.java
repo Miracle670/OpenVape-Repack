@@ -11,6 +11,7 @@ import gg.vape.input.AttackKeyController;
 import gg.vape.mapping.MappedClasses;
 import gg.vape.module.Category;
 import gg.vape.module.Mod;
+import gg.vape.module.blatant.HitBoxes;
 import gg.vape.module.control.AttackCancellationAdapter;
 import gg.vape.module.control.PhysicalAttackCancellationAdapter;
 import gg.vape.module.control.SyntheticAttackCancellationAdapter;
@@ -53,6 +54,8 @@ extends Mod {
     public final BooleanValue densityMaces;
     private int originalSlot = -1;
     private static final long MODULE_ID = -7666507152973844357L;
+    /** 长矛（1.21.11+）的实体攻击距离，SilentAura / Triggerbot 联动时使用 */
+    public static final double SPEAR_ATTACK_RANGE = 4.5;
     public final BooleanValue maces = BooleanValue.create(this, "Maces", true);
     public final BooleanValue swords;
     public final BooleanValue spear;
@@ -234,6 +237,35 @@ extends Mod {
         this.swapActive = true;
         this.tickCounter = 0;
         this.swapAttackPending = true;
+    }
+
+    /**
+     * SilentAura / Triggerbot 的联动开关：1.21.11+ 且 HitSwap 已启用、Spear 已打开，
+     * 并且快捷栏（含手持格）里确实有任意长矛时才算激活。
+     */
+    public boolean isSpearLinkActive() {
+        if (!ForgeVersion.MC_1_21_11.d() || !this.isEnabled() || !this.spear.getEffectiveValue().booleanValue()) {
+            return false;
+        }
+        EntityPlayerSP player = Minecraft.thePlayer();
+        if (player.isNull()) {
+            return false;
+        }
+        InventoryPlayer inventory = player.V$src$Lgg_vape_wrapper_impl_InventoryPlayer_$erqak6();
+        for (int slot = 0; slot < 9; ++slot) {
+            if (this.isSpear(inventory.c(slot))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 联动激活时按 max(Reach 模块距离, 4.5) 用当前管理旋转重新做实体射线检测 */
+    public RayTraceResult getLinkedAttackRayTrace() {
+        double reachDistance = Vape.INSTANCE.getModManager().getMod(Reach.class).getReachDistance();
+        float hitBoxExpansion = Vape.INSTANCE.getModManager().getMod(HitBoxes.class).getExpansionAmount();
+        double distance = Math.max(reachDistance, SPEAR_ATTACK_RANGE);
+        return RotationManager.INSTANCE.rayTraceUsingManagedRotation(distance, hitBoxExpansion, true);
     }
 
     public boolean hasValidWeaponSwap() {

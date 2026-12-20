@@ -97,6 +97,7 @@ extends Mod {
     private static SilentAuraClicker clicker;
     private final RandomValue breakBlocksDelay;
     private boolean readyToAttack;
+    private boolean spearLinkActive;
     public final ModeOption ringMode;
     private final BooleanValue requireMouseDown;
     private final LimitValue allowedItems;
@@ -504,6 +505,8 @@ extends Mod {
         if (!clicker.isEnabled()) {
             clicker.setEnabled(true);
         }
+        HitSwap hitSwap = Vape.INSTANCE.getModManager().getMod(HitSwap.class);
+        this.spearLinkActive = hitSwap != null && hitSwap.isSpearLinkActive();
         this.updateRotationColors();
         if (this.disableOnDeath.getEffectiveValue().booleanValue()) {
             if (Minecraft.thePlayer().M$src$Z$ff28xj() || Minecraft.thePlayer().w$src$F$15l9epb() <= 0.0f) {
@@ -596,7 +599,7 @@ extends Mod {
             this.readyToAttack = false;
             if (this.rotationController != null) {
                 if (ForgeVersion.MC_1_12_2.d() && this.perfectSwing.getEffectiveValue().booleanValue()) {
-                    RayTraceResult rayTrace = RotationManager.INSTANCE.getExtendedReachRayTrace();
+                    RayTraceResult rayTrace = this.getAttackRayTrace();
                     if (rayTrace.isNotNull() && rayTrace.getEntity().isNotNull() && rayTrace.getEntity().equals(this.target)) {
                         this.readyToAttack = true;
                     }
@@ -856,7 +859,7 @@ extends Mod {
         return this.target != null
                 && this.isControllingRotation()
                 && this.isInRange(this.target)
-                && (rayTraceResult = RotationManager.INSTANCE.getExtendedReachRayTrace()) != null
+                && (rayTraceResult = this.getAttackRayTrace()) != null
                 && rayTraceResult.isNotNull()
                 && this.target.equals(rayTraceResult.getEntity());
     }
@@ -883,7 +886,19 @@ extends Mod {
     }
 
     private double getAttackRange() {
-        return 3.0 + (Double)this.extraSwingDistance.getValue();
+        double baseRange = 3.0 + (Double)this.extraSwingDistance.getValue();
+        // HitSwap 开启 Spear（1.21.11+，快捷栏有长矛）时，攻击/挥手尝试范围至少提升到 4.5 格
+        return this.spearLinkActive ? Math.max(baseRange, HitSwap.SPEAR_ATTACK_RANGE) : baseRange;
+    }
+
+    private RayTraceResult getAttackRayTrace() {
+        if (this.spearLinkActive) {
+            HitSwap hitSwap = Vape.INSTANCE.getModManager().getMod(HitSwap.class);
+            if (hitSwap != null) {
+                return hitSwap.getLinkedAttackRayTrace();
+            }
+        }
+        return RotationManager.INSTANCE.getExtendedReachRayTrace();
     }
 
     private void resetJitter() {

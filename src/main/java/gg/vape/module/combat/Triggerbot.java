@@ -89,7 +89,7 @@ extends Mod {
             return;
         }
         float cooldownOffset = (float)(-this.extraDelay.getRandomValue()) + this.earlyHitTicks;
-        RayTraceResult crosshairHit = RotationManager.INSTANCE.getExtendedReachRayTrace();
+        RayTraceResult crosshairHit = this.getAttackRayTrace();
         if (crosshairHit.isNotNull() && crosshairHit.getTypeOfHit().equals(RayTraceResult_type.entity())) {
             Entity entity = crosshairHit.getEntity();
             if (this.isValidTarget(entity)) {
@@ -118,6 +118,15 @@ extends Mod {
         this.mouseOverTargetId = -1;
         this.mouseOverDelayMs = 0L;
         this.mouseOverTimer.reset();
+    }
+
+    /** HitSwap 开启 Spear 且快捷栏有长矛（1.21.11+）时，把悬停判定距离提到 4.5 格 */
+    private RayTraceResult getAttackRayTrace() {
+        HitSwap hitSwap = Vape.INSTANCE.getModManager().getMod(HitSwap.class);
+        if (hitSwap != null && hitSwap.isSpearLinkActive()) {
+            return hitSwap.getLinkedAttackRayTrace();
+        }
+        return RotationManager.INSTANCE.getExtendedReachRayTrace();
     }
 
     private boolean isValidTarget(Entity entity) {
@@ -308,7 +317,7 @@ extends Mod {
                 if (!this.isAttackReady(-this.extraDelay.getMinimumInt())) {
                     cancelActivationClick = true;
                 }
-                RayTraceResult crosshairHit = RotationManager.INSTANCE.getExtendedReachRayTrace();
+                RayTraceResult crosshairHit = this.getAttackRayTrace();
                 if (crosshairHit.isNotNull()
                         && crosshairHit.getTypeOfHit().equals(RayTraceResult_type.miss())) {
                     cancelActivationClick = true;
@@ -324,7 +333,7 @@ extends Mod {
             int earlyHitPercent = (int)((Double)this.earlyHitChance.getValue()).doubleValue();
             this.earlyHitTicks = earlyHitPercent > 0 && this.random.nextInt(100) < earlyHitPercent
                     ? 2 + this.random.nextInt(2) : 0;
-            RayTraceResult crosshairHit = RotationManager.INSTANCE.getExtendedReachRayTrace();
+            RayTraceResult crosshairHit = this.getAttackRayTrace();
             boolean hoveringValidTarget = false;
             if (crosshairHit.isNotNull()
                     && crosshairHit.getTypeOfHit().equals(RayTraceResult_type.entity())) {

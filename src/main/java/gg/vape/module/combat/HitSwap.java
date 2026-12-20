@@ -1,5 +1,6 @@
 package gg.vape.module.combat;
 
+import gg.vape.Vape;
 import gg.vape.event.EventHandler;
 import gg.vape.event.EventPriority;
 import gg.vape.event.impl.EventKeyPress;
@@ -20,9 +21,11 @@ import gg.vape.utils.RotationUtil;
 import gg.vape.value.BooleanValue;
 import gg.vape.value.LimitValue;
 import gg.vape.wrapper.impl.EnchantmentHelper;
+import gg.vape.wrapper.impl.Entity;
 import gg.vape.wrapper.impl.EntityOtherPlayerMP;
 import gg.vape.wrapper.impl.EntityPlayerSP;
 import gg.vape.wrapper.impl.EnumHand;
+import gg.vape.wrapper.impl.ForgeVersion;
 import gg.vape.wrapper.impl.InventoryPlayer;
 import gg.vape.wrapper.impl.Item;
 import gg.vape.wrapper.impl.ItemStack;
@@ -50,6 +53,7 @@ extends Mod {
     private static final long MODULE_ID = -7666507152973844357L;
     public final BooleanValue maces = BooleanValue.create(this, "Maces", true);
     public final BooleanValue swords;
+    public final BooleanValue spear;
 
     private boolean shouldFilterByEnchant() {
         return (this.densityMaces.getEffectiveValue() != false || this.breachMaces.getEffectiveValue() != false) && this.hasMaceInHotbar();
@@ -160,6 +164,64 @@ extends Mod {
         return -1;
     }
 
+    private int findSpearSlot(InventoryPlayer inventory) {
+        int selectedSlot = inventory.v();
+        for (int slot = 0; slot < 9; ++slot) {
+            if (slot == selectedSlot) {
+                continue;
+            }
+            if (this.isSpear(inventory.c(slot))) {
+                return slot;
+            }
+        }
+        return -1;
+    }
+
+    private boolean isSpear(ItemStack stack) {
+        if (stack == null || stack.isNull() || stack.getItem().isNull()) {
+            return false;
+        }
+        String id = stack.f();
+        return id != null && id.toLowerCase().contains("spear");
+    }
+
+    /**
+     * 原版攻击范围（3.0 / Reach 模块距离）够不到时，如果目标在 5 格内且视线命中，
+     * 秒切到长矛打一下再切回。原版长矛的实体交互距离是 4.5 格，所以切过去后的
+     * 合成攻击能合法命中这个范围里的敌人；5 格只作为检测容错。
+     */
+    private void trySpearSwap(AttackCancellationAdapter cancellation, EntityPlayerSP player) {
+        if (!ForgeVersion.MC_1_21_11.d() || !this.spear.getEffectiveValue().booleanValue()) {
+            return;
+        }
+        InventoryPlayer inventory = player.V$src$Lgg_vape_wrapper_impl_InventoryPlayer_$erqak6();
+        if (this.isSpear(player.getHeldItemHand())) {
+            // 已经拿着长矛，原版攻击本身就按 4.5 格判定，不必再切
+            return;
+        }
+        int spearSlot = this.findSpearSlot(inventory);
+        if (spearSlot < 0) {
+            return;
+        }
+        RayTraceResult spearHit = RotationManager.INSTANCE.rayTraceUsingManagedRotation(5.0, 0.0f, true);
+        if (spearHit == null || spearHit.getEntity().isNull()) {
+            return;
+        }
+        Entity hitEntity = spearHit.getEntity();
+        if (!hitEntity.isInstance(MappedClasses.lG) || hitEntity.M$src$Z$ff28xj()) {
+            return;
+        }
+        if (Vape.INSTANCE.getFriendManager().isFriend(new EntityOtherPlayerMP(hitEntity.getObject()))) {
+            return;
+        }
+        cancellation.setCancelled(true);
+        this.originalSlot = inventory.v();
+        inventory.g(spearSlot);
+        this.swapActive = true;
+        this.tickCounter = 0;
+        this.swapAttackPending = true;
+    }
+
     public boolean hasValidWeaponSwap() {
         int weaponSlot = this.findWeaponSlot();
         if (weaponSlot < 0) {
@@ -251,6 +313,7 @@ extends Mod {
         }
         RayTraceResult crosshairHit = RotationManager.INSTANCE.getExtendedReachRayTrace();
         if (crosshairHit.getEntity().isNull()) {
+            this.trySpearSwap(cancellation, player);
             return;
         }
         ItemStack heldItem = player.getHeldItemHand();
@@ -323,8 +386,13 @@ extends Mod {
         this.stunSlam = BooleanValue.create(this, "Stun slam", false, "When holding an axe and attacking a shielded player:\nHits with axe first (breaks shield), then swaps to mace for a follow-up slam");
         this.axes = BooleanValue.create(this, "Axes", true);
         this.swords = BooleanValue.create(this, "Swords", false);
+        this.spear = BooleanValue.create(this, "Spear", false,
+                "Quick-swaps to a spear for its extended attack range when attacking an enemy within 5 blocks");
         this.allowedItems = LimitValue.create(this, "bs-alloweditems", "Allowed Items", LimitValue.ALLOW_LIST_COLOR, Arrays.asList(new ItemLimitData("swords")));
-        this.addValue(this.maces, this.smashOnly, this.breachMaces, this.densityMaces, this.stunSlam, this.axes, this.swords, this.limitToItems, this.allowedItems);
+        this.addValue(this.maces, this.smashOnly, this.breachMaces, this.densityMaces, this.stunSlam, this.axes, this.swords);
+        // 长矛是 1.21.11 才加入的武器：该开关只在 1.21.11 及以上版本显示
+        this.U(this.spear, ForgeVersion.MC_1_21_11.n());
+        this.addValue(this.limitToItems, this.allowedItems);
         this.limitToItems.addDependentValues(this.allowedItems);
         this.maces.addDependentValues(this.smashOnly, this.breachMaces, this.densityMaces, this.stunSlam);
     }

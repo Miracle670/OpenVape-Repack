@@ -114,10 +114,11 @@ jobs:
           Write-Host "version=$version  tag=$tag"
           # 必须用无 BOM 的 UTF-8：GITHUB_OUTPUT 若带 BOM，第一步输出名会变成
           # "\ufeffversion"，后续 steps.*.outputs.version 全部解析不到。
+          $major = ($version -split '\.')[0]
           "version=$version"        | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
           "tag=$tag"                | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
           "exe=Vape-v$version.exe"  | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
-          "service=Vape-v$version-Service.jar" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
+          "service=Vape-v$major-Service.jar" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
 
       - name: 检查产物
         shell: pwsh

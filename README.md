@@ -40,7 +40,7 @@ Vape 4.21 的 Java 层与 Windows x64 原生桥接层研究性恢复工程，附
 | 文件 | 说明 |
 | --- | --- |
 | `Vape-v4.21.*.exe` | GUI 单文件加载器（内嵌完整 DLL 与 Java 载荷 + 图标） |
-| `Vape-v4.21.*-Service.jar` | 独立进程版服务端（REST + Zeus，自包含，`java -jar` 直接运行） |
+| `Vape-v4-Service.jar` | 独立进程版服务端（REST + Zeus，自包含，`java -jar` 直接运行；跟随客户端主版本号 v4 命名） |
 
 **可选外部 DLL**：exe 旁放置 `Vape-v4.21Native.dll` 时**优先加载外部 DLL**（便于自行替换/更新原生层）；无外部 DLL 时自动解压内嵌版本，免附带文件。
 
@@ -49,7 +49,7 @@ Vape 4.21 的 Java 层与 Windows x64 原生桥接层研究性恢复工程，附
 - 双击运行 → GUI 界面（窗口标题「Vape v4」），直接选择 Minecraft 进程注入，无需登录
 - 命令行注入器：`Vape-v4.21.*.exe -nogui [pid]` —— 不带 pid 弹出进程选择器，带 pid 直接注入
 - 注入完成后游戏中按 右Shift（默认）打开功能界面
-- 多台机器共享账号 / 好友 / 小队数据时，单独启动 `Vape-v4.21.*-Service.jar`
+- 多台机器共享账号 / 好友 / 小队数据时，单独启动 `Vape-v4-Service.jar`
   并在加载器里切换到「自建服务端」，见 [自建服务端](#自建服务端独立进程--多机共享)
 
 ## 构建
@@ -65,8 +65,8 @@ Vape 4.21 的 Java 层与 Windows x64 原生桥接层研究性恢复工程，附
 JDK 17 负责 Gradle 与 Java 载荷，JDK 8 只提供原生层的 JNI / JVMTI 头。
 
 两条工作流在构建注入包的同时，还会用嵌套构建（`service/`，独立的 settings 与 build 脚本）
-额外产出 `Vape-v<版本>-Service.jar`：`build.yml` 挂在 artifact `vape-service` 里，
-`release.yml` 直接作为 Release 资产发布。
+额外产出服务端 `Vape-v<主版本>-Service.jar`（当前为 `Vape-v4-Service.jar`，跟随客户端主版本号命名）：
+`build.yml` 挂在 artifact `vape-service` 里，`release.yml` 直接作为 Release 资产发布。
 
 **独立服务端**可以单独构建（不需要 MSVC / CMake）：
 
@@ -315,7 +315,7 @@ VapeService 在游戏内自动启动，默认监听 `127.0.0.1:8080`（HTTP）�
 
 ### 1. 拿到 jar
 
-- Release 资产里的 `Vape-v<版本>-Service.jar`
+- Release 资产里的 `Vape-v<主版本>-Service.jar`（当前为 `Vape-v4-Service.jar`）
 - 或自己构建（不需要 MSVC / CMake）：`.\gradlew.bat -p service fatJar`，产物在 `service/build/libs/`
 
 jar 是 Java 17 字节码，自包含（netty 4.1.118 + gson 已打进去），运行时除 JDK 外无依赖。
@@ -326,11 +326,11 @@ JDK 17 / 21 / 25 都能跑；JDK 8 会报 `UnsupportedClassVersionError`。
 
 ```bash
 # 单端口（推荐）：REST 与 Zeus 都在 8080，只需对外开放一个口
-java -jar Vape-v4.21.68-Service.jar --http-port 8080 --zeus-port 8080
+java -jar Vape-v4-Service.jar --http-port 8080 --zeus-port 8080
 
 # 双端口（与进程内模式的默认布局一致）
-java -jar Vape-v4.21.68-Service.jar
-java -jar Vape-v4.21.68-Service.jar --http-port 9080 --zeus-port 9091
+java -jar Vape-v4-Service.jar
+java -jar Vape-v4-Service.jar --http-port 9080 --zeus-port 9091
 ```
 
 | 参数 | 等价环境变量 | 默认值 | 说明 |
@@ -390,7 +390,7 @@ HTTP 编解码器与聚合器，否则按 Zeus 帧解析。
 #!/bin/bash
 JAVA="./zulu25/bin/java"
 
-"$JAVA" -Xmx256M -jar "./modsdata/Vape-v4.21.68-Service.jar" \
+"$JAVA" -Xmx256M -jar "./modsdata/Vape-v4-Service.jar" \
   --http-port 15487 --zeus-port 15487 \
   --bind-address 0.0.0.0 \
   --data-file "./modsdata/vape-service.json" \

@@ -16,6 +16,9 @@ def rootBuildText = file('../build.gradle').getText('UTF-8')
 def rootVersionMatcher = rootBuildText =~ /(?m)^version\s*=\s*'([^']+)'/
 def rootVersionValue = rootVersionMatcher.find() ? rootVersionMatcher.group(1) : null
 version = rootVersionValue ?: '0.0.0'
+// 服务端产物名跟随客户端主版本号（如 4.21.68 -> Vape-v4-Service.jar），
+// 清单里的 Implementation-Version 仍保留完整版本号。
+def rootMajorVersion = rootVersionValue ? rootVersionValue.tokenize('.')[0] : '0'
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -53,7 +56,7 @@ tasks.named('jar') {
 def fatJar = tasks.register('fatJar', Jar) {
     group = 'build'
     description = '打包可直接 java -jar 运行的服务端（含 netty / gson）'
-    archiveFileName = "Vape-v${project.version}-Service.jar"
+    archiveFileName = "Vape-v${rootMajorVersion}-Service.jar"
     destinationDirectory = layout.buildDirectory.dir('libs')
 
     manifest {

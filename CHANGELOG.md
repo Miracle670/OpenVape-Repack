@@ -16,8 +16,9 @@
 ### 调整
 
 - **版本号统一为 4.21.68**：`build.gradle` 的 `version` 升级后，产物名（`Vape-v4.21.68.exe`）、
-  Release 标签（`v4.21.68`）、独立服务端 jar（`Vape-v4.21.68-Service.jar`）随之变化；
-  原生 DLL 仍为 `Vape-v4.21Native.dll`（跟 4.21 产品线，不跟补丁号）。
+  Release 标签（`v4.21.68`）随之变化；原生 DLL 仍为 `Vape-v4.21Native.dll`（跟 4.21 产品线，不跟补丁号）。
+- **独立服务端 jar 跟随客户端主版本号命名**：由 `Vape-v<完整版本>-Service.jar` 改为 `Vape-v4-Service.jar`
+  （`service/build.gradle` 取 `version` 首段，`release.yml` 同步生成），与客户端主版本线一致，不再拼补丁号。
 
 > 4.21.67 及更早版本的所有修复均保留。
 

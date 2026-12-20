@@ -18,6 +18,7 @@ import gg.vape.utils.network.PacketDispatchGuard;
 import gg.vape.utils.render.RenderUtil;
 import gg.vape.value.BooleanValue;
 import gg.vape.value.ColorValue;
+import gg.vape.value.NumberValue;
 import gg.vape.value.RandomValue;
 import gg.vape.wrapper.impl.Entity;
 import gg.vape.wrapper.impl.EntityLivingBase;
@@ -41,6 +42,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import org.lwjgl.opengl.GL11;
 
 public class Backtrack
@@ -53,6 +55,9 @@ extends Mod {
     private int activeTargetId = -1;
     private final BooleanValue renderServerPosition;
     public final RandomValue latency = RandomValue.create(this, "Latency", "#", "ms", 0.0, 50.0, 100.0, 500.0);
+    public final NumberValue chance = NumberValue.create(this, "Chance", "#", "%", 0.0, 100.0, 100.0, 1.0,
+            "Chance that BackTrack will trigger");
+    private final Random chanceRandom = new Random();
     private boolean delayingPackets;
     private double previousRenderX;
     private double targetRenderY;
@@ -99,7 +104,7 @@ extends Mod {
         this.queuedPackets = new LinkedHashMap<Packet, Long>();
         this.entityPacketStates = new HashMap<Integer, BacktrackPacketState>();
         this.renderServerPosition.addDependentValues(this.renderColor);
-        this.addValue(this.latency, this.renderServerPosition, this.renderColor);
+        this.addValue(this.latency, this.chance, this.renderServerPosition, this.renderColor);
     }
 
     private void resetState() {
@@ -217,6 +222,17 @@ extends Mod {
         double previousDistance = PlayerLocationSnapshot.rayIntersectionDistance(playerPosition, this.lastTargetSnapshot);
         double newDistance = PlayerLocationSnapshot.rayIntersectionDistance(playerPosition, snapshot);
         return newDistance > previousDistance + 0.001;
+    }
+
+    private boolean passesChanceRoll() {
+        double chanceValue = this.chance.getValue();
+        if (chanceValue >= 100.0) {
+            return true;
+        }
+        if (chanceValue <= 0.0) {
+            return false;
+        }
+        return this.chanceRandom.nextDouble() * 100.0 < chanceValue;
     }
 
     private PlayerLocationSnapshot processTrackedPacket(Packet packet, EventPacketReceive event) {
@@ -381,7 +397,7 @@ extends Mod {
             return;
         }
         if (latestSnapshot != null) {
-            this.delayingPackets = this.shouldDelaySnapshot(latestSnapshot);
+            this.delayingPackets = this.shouldDelaySnapshot(latestSnapshot) && this.passesChanceRoll();
             this.lastTargetSnapshot = latestSnapshot;
         }
         if (this.delayingPackets) {

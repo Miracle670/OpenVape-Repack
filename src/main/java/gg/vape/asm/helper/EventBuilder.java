@@ -57,17 +57,30 @@ public class EventBuilder {
             return this;
         }
         if (this.injectionPoint == -1) {
+            // 先走到方法末尾，再从后往前找最后一个行号表节点。
             ListIterator<AbstractInsnNode> iterator = this.targetMethod.instructions.iterator();
             while (iterator.hasNext()) {
                 iterator.next();
-                if (iterator.hasNext()) continue;
-                while (iterator.hasPrevious()) {
-                    AbstractInsnNode instruction = iterator.previous();
-                    if (!(instruction instanceof LineNumberNode)) continue;
-                    this.targetMethod.instructions.insert(instruction, this.injectionInstructions);
-                    return this;
+            }
+            while (iterator.hasPrevious()) {
+                AbstractInsnNode instruction = iterator.previous();
+                if (!(instruction instanceof LineNumberNode)) continue;
+                this.targetMethod.instructions.insert(instruction, this.injectionInstructions);
+                return this;
+            }
+            // 方法没有行号表时，退化成在最后一个返回指令前注入。
+            // 原实现的嵌套扫描在找不到行号节点时会原地死循环，直接把初始化线程卡住。
+            AbstractInsnNode lastReturn = null;
+            for (AbstractInsnNode instruction : this.targetMethod.instructions) {
+                int opcode = instruction.getOpcode();
+                if (opcode >= 172 && opcode <= 177) {
+                    lastReturn = instruction;
                 }
             }
+            if (lastReturn != null) {
+                this.targetMethod.instructions.insertBefore(lastReturn, this.injectionInstructions);
+            }
+            return this;
         } else {
             ListIterator<AbstractInsnNode> iterator = this.targetMethod.instructions.iterator();
             while (iterator.hasNext()) {

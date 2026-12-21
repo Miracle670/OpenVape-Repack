@@ -41,6 +41,7 @@ implements MappingTask {
     protected byte[] t;
     static ClassPool e;
     protected byte[] B;
+    private byte[] tParsed;
 
     public void H(MappingMethod mappingMethod, InjectionParameterSpec ... injectionParameterSpecArray) {
         try {
@@ -220,7 +221,8 @@ implements MappingTask {
 
     public CtClass x() {
         try {
-            this.Y = e.makeClass(new ByteArrayInputStream(this.t), false);
+            byte[] parseBytes = this.tParsed == null ? this.t : this.tParsed;
+            this.Y = e.makeClass(new ByteArrayInputStream(parseBytes), false);
             return this.Y;
         }
         catch (IOException iOException) {
@@ -317,6 +319,7 @@ implements MappingTask {
         if (this.t == null || this.t.length == 0) {
             throw new IllegalStateException("Could not capture bytecode for " + this.E.getName());
         }
+        this.tParsed = gg.vape.asm.ReturnNormalizer.normalize(this.t);
         V.O(this.E.getClassLoader());
         if (!Vape.INSTANCE.isForgeAbsent()) {
             LaunchClassLoader launchClassLoader = LaunchClassLoader.getLaunchClassLoader();

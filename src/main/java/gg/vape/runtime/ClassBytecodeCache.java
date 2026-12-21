@@ -41,6 +41,7 @@ public class ClassBytecodeCache {
     }
 
     private static void inspectConstantPoolGuard(byte[] bytecode) {
+        try {
         if (MappedClasses.x()[19] == null) {
             return;
         }
@@ -49,6 +50,9 @@ public class ClassBytecodeCache {
         cursor.offset = CONSTANT_POOL_COUNT_OFFSET;
         int constantPoolCount = readUnsignedShort(bytecode, cursor);
         for (int entryIndex = 0; entryIndex < constantPoolCount - 1; ++entryIndex) {
+            if (cursor.offset >= bytecode.length) {
+                return;
+            }
             int tag = readByte(bytecode, cursor).intValue();
             switch (tag) {
                 case 1:
@@ -87,9 +91,22 @@ public class ClassBytecodeCache {
                     readByte(bytecode, cursor);
                     readUnsignedShort(bytecode, cursor);
                     break;
+                case 17:
+                    readUnsignedShort(bytecode, cursor);
+                    readUnsignedShort(bytecode, cursor);
+                    break;
+                case 19:
+                case 20:
+                    readUnsignedShort(bytecode, cursor);
+                    break;
                 default:
                     break;
             }
+        }
+        }
+        catch (Throwable throwable) {
+            // 常量池扫描只做一致性探测，任何解析失败都不应影响映射任务。
+            return;
         }
     }
 

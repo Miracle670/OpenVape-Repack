@@ -25,11 +25,22 @@ public class RuntimeNameMappingRegistry {
     }
 
     @Nullable
+    public static MemberLookupSignature lookupMethodMapping(Class ownerClass, String methodName, Class<?>[] parameterTypes, Class<?> returnType) {
+        if (memberNameRemapTable != null) {
+            MemberLookupSignature signature = memberNameRemapTable.lookupMethodMapping(ownerClass, methodName, parameterTypes, returnType);
+            if (signature != null) {
+                return signature;
+            }
+        }
+        return lookupMethodMapping(ownerClass, methodName, parameterTypes);
+    }
+
+    @Nullable
     public static MemberLookupSignature lookupMethodMapping(Class ownerClass, String methodName, Class<?>[] parameterTypes) {
         if (memberNameRemapTable == null) {
             return null;
         }
-        MemberLookupSignature signature = memberNameRemapTable.lookupMethodMapping(ownerClass, methodName);
+        MemberLookupSignature signature = memberNameRemapTable.lookupMethodMapping(ownerClass, methodName, parameterTypes);
         if (signature == null) {
             // Vanilla (obfuscated) 1.20.1/1.21.1 runtimes: the V50/V51 member
             // tables do not cover every 1.21+ member (e.g.
@@ -275,6 +286,12 @@ public class RuntimeNameMappingRegistry {
     public static void initializeRegistry() {
         int forgeVersion = ForgeVersion.c();
         switch (forgeVersion) {
+            case 15: {
+                if (NativeBridge.isOrnithe189Runtime()) {
+                    memberNameRemapTable = new MemberNameRemapTableOrnithe189();
+                }
+                break;
+            }
             case 35: 
             case 36: {
                 memberNameRemapTable = new MemberNameRemapTableV35V36();
@@ -339,6 +356,11 @@ public class RuntimeNameMappingRegistry {
         registeredClassNames = new LinkedHashMap<String, String>();
         int forgeVersion = ForgeVersion.c();
         switch (forgeVersion) {
+            case 15: {
+                classNameRemapTable = NativeBridge.isOrnithe189Runtime()
+                        ? new ClassNameRemapTableOrnithe189() : null;
+                break;
+            }
             case 23: {
                 classNameRemapTable = new ClassNameRemapTableV23();
                 break;

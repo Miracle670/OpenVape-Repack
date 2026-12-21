@@ -149,6 +149,16 @@ public class MemberNameRemapTable {
         return mappings.getOrDefault(methodName, null);
     }
 
+    @Nullable
+    public MemberLookupSignature lookupMethodMapping(Class<?> ownerClass, String methodName, Class<?>[] parameterTypes) {
+        return this.lookupMethodMapping(ownerClass, methodName);
+    }
+
+    @Nullable
+    public MemberLookupSignature lookupMethodMapping(Class<?> ownerClass, String methodName, Class<?>[] parameterTypes, Class<?> returnType) {
+        return null;
+    }
+
     public static void setControlFlowState(String[] state) {
         controlFlowState = state;
     }

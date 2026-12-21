@@ -104,6 +104,9 @@ public final class MappingRegistry {
             return Vanilla1710Mappings.lookupMethodSrgName(method);
         }
         if (VANILLA_MAPPING_VERSION == 15) {
+            if (NativeBridge.isOrnithe189Runtime()) {
+                return Ornithe189Mappings.lookupMethodSrgName(method);
+            }
             return Vanilla189Mappings.lookupMethodSrgName(method);
         }
         if (VANILLA_MAPPING_VERSION == 23) {
@@ -141,6 +144,9 @@ public final class MappingRegistry {
             return Vanilla1710Mappings.lookupFieldSrgName(field);
         }
         if (VANILLA_MAPPING_VERSION == 15) {
+            if (NativeBridge.isOrnithe189Runtime()) {
+                return Ornithe189Mappings.lookupFieldSrgName(field);
+            }
             return Vanilla189Mappings.lookupFieldSrgName(field);
         }
         if (VANILLA_MAPPING_VERSION == 23) {

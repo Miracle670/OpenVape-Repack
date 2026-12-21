@@ -8,6 +8,7 @@ import gg.vape.reflect.Vanilla1165Mappings;
 import gg.vape.reflect.Fabric262Mappings;
 import gg.vape.reflect.NeoForge1201Mappings;
 import gg.vape.reflect.NeoForge1211Mappings;
+import gg.vape.reflect.Ornithe189Mappings;
 import gg.vape.reflect.Type;
 import gg.vape.reflect.Vanilla1122Mappings;
 import gg.vape.reflect.Vanilla1211Mappings;
@@ -46,11 +47,13 @@ public class NativeBridge {
     private static boolean forgeAbsent = true;
     private static volatile int vanillaMappingVersion;
     private static volatile boolean badlion189Runtime;
+    private static volatile boolean ornithe189Runtime;
     private static volatile boolean fabric12111Runtime;
     private static volatile boolean fabric12110Runtime;
     private static volatile boolean neoForge1201Runtime;
     private static volatile boolean neoForge1211Runtime;
     private static volatile boolean fabric262Runtime;
+    private static volatile boolean fabricVersionProbeFailureLogged;
 
     /**
      * Fabric 运行时（Knot ClassLoader 存在）。Fabric 的 Knot 对 slf4j 的
@@ -421,10 +424,11 @@ public class NativeBridge {
         int detectedGameVersion = ForgeVersion.c();
         if ((detectedGameVersion == 47 || detectedGameVersion == 52)
                 && NativeBridge.isFabricRuntime()) {
-            NativeBridge.sce("UNSUPPORTED: Minecraft " + detectedGameVersion
+            String unsupported = "Minecraft " + detectedGameVersion
                     + " Fabric 不受支持（Fabric Knot 类加载隔离 + slf4j 冲突），"
-                    + "请使用对应版本的 Forge / NeoForge 或 1.21.11+ / 26.x 版本");
-            return;
+                    + "请使用对应版本的 Forge / NeoForge 或 1.21.11+ / 26.x 版本";
+            NativeBridge.sce("UNSUPPORTED: " + unsupported);
+            throw new IllegalStateException(unsupported);
         }
         // Fabric（Knot）等运行时：注入可能发生在任意线程，其 context
         // ClassLoader 不是游戏加载器。slf4j 的 ServiceLoader 按线程 context
@@ -442,6 +446,9 @@ public class NativeBridge {
             if (badlion189Runtime) {
                 NativeBridge.sce("Runtime profile: Badlion Client 1.8.9 (vanilla SRG namespace)");
             }
+            if (ornithe189Runtime) {
+                NativeBridge.sce("Runtime profile: Ornithe 1.8.9 (Fabric intermediary namespace)");
+            }
             NativeBridge.sce("LOAD initAccountInfo");
             if (!vape.initAccountInfo()) {
                 NativeBridge.sce("WARN initAccountInfo; continuing without account information");
@@ -449,6 +456,12 @@ public class NativeBridge {
                 NativeBridge.sce("OK initAccountInfo");
             }
             NativeBridge.invokeVoidInit(vape, "initializeManagers");
+        }
+        catch (Throwable failure) {
+            // 初始化失败必须传回 JNI：native 侧据此返回失败并让加载器显示错误，
+            // 而不是发送 606 让界面误显示"加载完成"。
+            NativeBridge.sce("FATAL " + NativeBridge.summarizeFailure(failure));
+            throw failure;
         }
         finally {
             if (gameLoader != null && gameLoader != originalContext) {
@@ -546,16 +559,42 @@ public class NativeBridge {
             try {
                 method.invoke(vape, new Object[0]);
                 NativeBridge.sce("OK " + name);
+                return;
             }
             catch (java.lang.reflect.InvocationTargetException wrapper) {
-                NativeBridge.logThrowable(name, wrapper.getCause() != null ? wrapper.getCause() : wrapper);
+                Throwable cause = wrapper.getCause() != null ? wrapper.getCause() : wrapper;
+                NativeBridge.logThrowable(name, cause);
+                throw new IllegalStateException(name + " failed: " + summarizeFailure(cause), cause);
             }
             catch (Throwable other) {
                 NativeBridge.logThrowable(name, other);
+                throw new IllegalStateException(name + " failed: " + summarizeFailure(other), other);
             }
-            return;
         }
         NativeBridge.sce("MISSING void " + name + "()");
+        throw new IllegalStateException(name + " method is missing");
+    }
+
+    private static String summarizeFailure(Throwable error) {
+        StringBuilder summary = new StringBuilder();
+        Throwable current = error;
+        int depth = 0;
+        while (current != null && depth < 4) {
+            if (depth > 0) {
+                summary.append(" <- ");
+            }
+            summary.append(current.getClass().getName());
+            if (current.getMessage() != null && !current.getMessage().isEmpty()) {
+                summary.append(": ").append(current.getMessage());
+            }
+            current = current.getCause();
+            ++depth;
+        }
+        if (summary.length() > 360) {
+            summary.setLength(360);
+            summary.append("...");
+        }
+        return summary.toString();
     }
 
     private static void logThrowable(String context, Throwable error) {
@@ -850,37 +889,102 @@ public class NativeBridge {
 
     /** Reads the Minecraft version from Fabric Loader metadata (authoritative for Fabric runtimes). */
     private static int detectFabricMinecraftVersion() {
+        ClassLoader ownLoader = NativeBridge.class.getClassLoader();
+        Class<?> loaderClass = null;
+        ClassLoader loaderClassLoader = null;
+        ClassLoader[] candidateLoaders = new ClassLoader[3];
         try {
-            ClassLoader gameLoader = resolveGameClassLoader();
-            Class<?> loaderClass = Class.forName("net.fabricmc.loader.api.FabricLoader", false,
-                    gameLoader == null ? NativeBridge.class.getClassLoader() : gameLoader);
-            Object loaderInstance = loaderClass.getMethod("getInstance").invoke(null);
-            Object optional = loaderClass.getMethod("getModContainer", String.class)
-                    .invoke(loaderInstance, "minecraft");
-            Object container = optional.getClass().getMethod("get").invoke(optional);
-            Object metadata = container.getClass().getMethod("getMetadata").invoke(container);
-            Object modVersion = metadata.getClass().getMethod("getVersion").invoke(metadata);
-            Object friendly = modVersion.getClass().getMethod("getFriendlyString").invoke(modVersion);
-            if (friendly instanceof String) {
-                int version = versionIdForVersionName((String)friendly);
+            candidateLoaders[0] = resolveGameClassLoader();
+        }
+        catch (Throwable ignored) {
+        }
+        candidateLoaders[1] = Thread.currentThread().getContextClassLoader();
+        candidateLoaders[2] = ownLoader;
+        for (ClassLoader candidateLoader : candidateLoaders) {
+            try {
+                loaderClass = Class.forName("net.fabricmc.loader.api.FabricLoader", false,
+                        candidateLoader == null ? ownLoader : candidateLoader);
+                loaderClassLoader = loaderClass.getClassLoader();
+                break;
+            }
+            catch (Throwable ignored) {
+                // Try the next class loader.
+            }
+        }
+        if (loaderClass == null) {
+            return 0;
+        }
+        Object loaderInstance = null;
+        Throwable probeFailure = null;
+        try {
+            loaderInstance = loaderClass.getMethod("getInstance").invoke(null);
+        }
+        catch (Throwable throwable) {
+            probeFailure = throwable;
+        }
+        String detectedVersionName = null;
+        if (loaderInstance != null) {
+            try {
+                Object raw = loaderClass.getMethod("getRawGameVersion").invoke(loaderInstance);
+                if (raw instanceof String) {
+                    detectedVersionName = (String)raw;
+                }
+            }
+            catch (Throwable throwable) {
+                probeFailure = throwable;
+            }
+            if (detectedVersionName == null) {
+                try {
+                    Object optional = loaderClass.getMethod("getModContainer", String.class)
+                            .invoke(loaderInstance, "minecraft");
+                    if (optional != null) {
+                        Object present = optional.getClass().getMethod("isPresent").invoke(optional);
+                        if (Boolean.TRUE.equals(present)) {
+                            Object container = optional.getClass().getMethod("get").invoke(optional);
+                            Class<?> containerClass = Class.forName(
+                                    "net.fabricmc.loader.api.ModContainer", false, loaderClassLoader);
+                            Object metadata = containerClass.getMethod("getMetadata").invoke(container);
+                            Class<?> metadataClass = Class.forName(
+                                    "net.fabricmc.loader.api.metadata.ModMetadata", false, loaderClassLoader);
+                            Object modVersion = metadataClass.getMethod("getVersion").invoke(metadata);
+                            Class<?> versionClass = Class.forName(
+                                    "net.fabricmc.loader.api.Version", false, loaderClassLoader);
+                            Object friendly = versionClass.getMethod("getFriendlyString").invoke(modVersion);
+                            if (friendly instanceof String) {
+                                detectedVersionName = (String)friendly;
+                            }
+                        }
+                    }
+                }
+                catch (Throwable throwable) {
+                    probeFailure = throwable;
+                }
+            }
+        }
+        if (detectedVersionName == null) {
+            try {
+                Class<?> implClass = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl", false,
+                        loaderClassLoader == null ? ownLoader : loaderClassLoader);
+                Object implInstance = implClass.getField("INSTANCE").get(null);
+                Object raw = implClass.getMethod("getRawGameVersion").invoke(implInstance);
+                if (raw instanceof String) {
+                    detectedVersionName = (String)raw;
+                }
+            }
+            catch (Throwable throwable) {
+                probeFailure = throwable;
+            }
+        }
+        if (detectedVersionName != null) {
+            int version = versionIdForVersionName(detectedVersionName);
+            NativeBridge.sce("Fabric Loader reports Minecraft " + detectedVersionName);
+            if (version != 0) {
                 return version;
             }
         }
-        catch (Throwable throwable) {
-        }
-        try {
-            ClassLoader gameLoader = resolveGameClassLoader();
-            Class<?> implClass = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl", false,
-                    gameLoader == null ? NativeBridge.class.getClassLoader() : gameLoader);
-            Object loaderInstance = implClass.getMethod("getInstance").invoke(null);
-            Object provider = implClass.getMethod("getGameProvider").invoke(loaderInstance);
-            Object raw = provider.getClass().getMethod("getRawGameVersion").invoke(provider);
-            if (raw instanceof String) {
-                int providerVersion = versionIdForVersionName((String)raw);
-                return providerVersion;
-            }
-        }
-        catch (Throwable throwable) {
+        if (probeFailure != null && !NativeBridge.fabricVersionProbeFailureLogged) {
+            NativeBridge.fabricVersionProbeFailureLogged = true;
+            NativeBridge.sce("Fabric Loader version probe failed: " + probeFailure);
         }
         return 0;
     }
@@ -897,12 +1001,20 @@ public class NativeBridge {
             fabric12110Runtime = fabricVersion == 60;
             fabric12111Runtime = fabricVersion == 61;
             fabric262Runtime = fabricVersion == 100 || fabricVersion == 110;
+            if (fabricVersion == 15 && Ornithe189Mappings.isRuntimePresent(preferredLoaders)) {
+                ornithe189Runtime = true;
+                NativeBridge.sce("Detected Ornithe 1.8.9 intermediary runtime");
+            }
             return fabricVersion;
         }
         boolean vanilla1710 = Vanilla1710Mappings.isRuntimePresent(preferredLoaders);
         boolean badlion189 = Badlion189Mappings.isRuntimePresent(preferredLoaders);
         boolean vanilla189 = badlion189
                 || Vanilla189Mappings.isRuntimePresent(preferredLoaders);
+        // Ornithe/Fabric 1.8.9 exposes intermediary names (net/minecraft/client/Minecraft
+        // with f_33079084), but the original obfuscated jar may still be visible to
+        // the probe loaders, so detect it independently of vanilla189.
+        boolean ornithe189 = Ornithe189Mappings.isRuntimePresent(preferredLoaders);
         boolean vanilla1122 = Vanilla1122Mappings.isRuntimePresent(preferredLoaders);
         boolean vanilla1165 = Vanilla1165Mappings.isRuntimePresent(preferredLoaders);
         boolean vanilla1201 = Vanilla1201Mappings.isRuntimePresent(preferredLoaders);
@@ -934,7 +1046,7 @@ public class NativeBridge {
         boolean vanilla1211 = Vanilla1211Mappings.isRuntimePresent(preferredLoaders);
         boolean vanilla1206 = Vanilla1206Mappings.isRuntimePresent(preferredLoaders);
         int matchingVersions = (vanilla1710 ? 1 : 0)
-                + (vanilla189 ? 1 : 0) + (vanilla1122 ? 1 : 0)
+                + (vanilla189 || ornithe189 ? 1 : 0) + (vanilla1122 ? 1 : 0)
                 + (vanilla1165 ? 1 : 0)
                 + (vanilla1201 || neoForge1201 ? 1 : 0)
                 + (vanilla1211 || neoForge1211 ? 1 : 0)
@@ -944,7 +1056,7 @@ public class NativeBridge {
                 + (fabric12110 ? 1 : 0)
                 + (vanilla262 || fabric262 ? 1 : 0);
         if (matchingVersions == 1) {
-            badlion189Runtime = badlion189;
+            badlion189Runtime = badlion189 && !ornithe189;
             fabric12111Runtime = fabric12111;
             fabric12110Runtime = fabric12110;
             neoForge1201Runtime = neoForge1201;
@@ -952,7 +1064,7 @@ public class NativeBridge {
             fabric262Runtime = fabric262;
             if (vanilla1710) {
                 detectedVersion = 13;
-            } else if (vanilla189) {
+            } else if (vanilla189 || ornithe189) {
                 detectedVersion = 15;
             } else if (vanilla1122) {
                 detectedVersion = 23;
@@ -981,6 +1093,12 @@ public class NativeBridge {
             int metadataVersion = detectRuntimeVersionByMetadata();
             if (metadataVersion != 0) {
                 detectedVersion = metadataVersion;
+            }
+        }
+        if (detectedVersion == 15) {
+            ornithe189Runtime = ornithe189;
+            if (ornithe189) {
+                NativeBridge.sce("Detected Ornithe 1.8.9 intermediary runtime");
             }
         }
         if (detectedVersion != 0) {
@@ -1083,6 +1201,10 @@ public class NativeBridge {
                     internalName, contextLoader, bridgeLoader);
         }
         if (mappingVersion == 15) {
+            if (ornithe189Runtime) {
+                return Ornithe189Mappings.resolveClass(
+                        internalName, contextLoader, bridgeLoader);
+            }
             return Vanilla189Mappings.resolveClass(
                     internalName, contextLoader, bridgeLoader);
         }
@@ -1145,6 +1267,10 @@ public class NativeBridge {
 
     public static boolean isBadlion189Runtime() {
         return badlion189Runtime;
+    }
+
+    public static boolean isOrnithe189Runtime() {
+        return ornithe189Runtime;
     }
 
     //SendClientError

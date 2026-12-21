@@ -20,6 +20,20 @@
 - **独立服务端 jar 跟随客户端主版本号命名**：由 `Vape-v<完整版本>-Service.jar` 改为 `Vape-v4-Service.jar`
   （`service/build.gradle` 取 `version` 首段，`release.yml` 同步生成），与客户端主版本线一致，不再拼补丁号。
 
+### 合入上游特性（2026-12-21）
+
+- **Lunar Client 1.21.11 注入支持**（合入自上游 4.21.67）：新增 `LunarBakedClassCache`，
+  `BytecodeClassPool` / `MappingClassBytecodeResolver` 支持 Lunar 烘焙类缓存；
+  `native/native_bridge.c` 增加 ClassFileLoadHook 多阶段重定义时的类身份匹配，避免混淆名阶段覆盖已捕获字节码。
+- **OneClient 2.14.1（1.21.11）注入支持**（合入自上游 4.21.68）：新增 `ReturnNormalizer`，
+  增强 `EventBuilder`、`TransformClassWriter`、`JavassistMappingTask`、`ClassBytecodeCache`，
+  修复 Mixin 重定义校验失败与事件注入死循环。
+- **OneClient 1.8.9（Fabric/Ornithe）支持**（合入自上游 4.21.69 的 Java 部分）：新增 `ornithe189` 映射表、
+  `Ornithe189Mappings` 与对应重命名表，`NativeBridge` 增强 Fabric/Ornithe 运行时探测与失败上报；
+  上游同提交的 native 加载器重构（依赖其 ImGui 加载器重写）未合入。
+- 以上均保留本项目自有改动（HitSwap Spear、SilentAura/Triggerbot 联动、BackTrack Chance、
+  独立服务端单端口、加载器「本地使用 / 自建服务端」切换等）；版本号仍为 4.21.68。
+
 > 4.21.67 及更早版本的所有修复均保留。
 
 ## v4.21.67 (2026-12-12)

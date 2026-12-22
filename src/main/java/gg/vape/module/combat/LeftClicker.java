@@ -54,7 +54,7 @@ extends ClickerMod {
     public boolean shouldSimulateBlockHit(ClickEngine clickEngine, EntityPlayerSP player) {
         BlockHit blockHit = Vape.INSTANCE.getModManager().getMod(BlockHit.class);
         if (Packet.A()) {
-            boolean animationsEnabled = blockHit.shouldBlock();
+            boolean animationsEnabled = blockHit != null && blockHit.shouldBlock();
             GuiComponent.setLegacyComponentState(new GuiComponent[2]);
             return animationsEnabled;
         }

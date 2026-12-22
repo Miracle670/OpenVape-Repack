@@ -61,7 +61,7 @@ implements MacroAction {
             this.timer.reset();
             BlockHit blockHit = Vape.INSTANCE.getModManager().getMod(BlockHit.class);
             if (ClientSettings.isUseItemButtonDown()) {
-                if (((Mod)blockHit).isEnabled() && blockHit.requiresMouseDown() && ClientSettings.isKeyBindingDown(Minecraft.gameSettings().b$src$Lgg_vape_wrapper_impl_KeyBinding_$1yi3362())) {
+                if (blockHit != null && blockHit.isEnabled() && blockHit.requiresMouseDown() && ClientSettings.isKeyBindingDown(Minecraft.gameSettings().b$src$Lgg_vape_wrapper_impl_KeyBinding_$1yi3362())) {
                     if (blockHit.getActiveMode().isBlocking() && !blockHit.getActiveMode().shouldBlock()) {
                         this.phase = 2;
                     }

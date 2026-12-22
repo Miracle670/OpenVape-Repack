@@ -13,6 +13,26 @@
   SilentAura 的目标选取/尝试攻击范围与 Triggerbot 的准星悬停判定距离至少提升到 4.5 格，其余攻击逻辑不变。
 - **BackTrack → Chance**（0–100%，默认 100）：按概率决定是否延迟本次回溯快照，100% 与原先行为一致。
 
+### BlockHit 模式扩展（2026-12-22）
+
+- **新增 BlockHit 模式 `Predict2`**（移植自 Expo `BlockHit` 的 PREDICT 模式，介绍：`A new blockhit mode from expo.`）：
+  收到自身受击状态包（S19，opcode 2）后按「受击无敌窗口 − 提前量 − 随机量」等待再举盾，
+  持续「格挡 tick + ping 补偿」后松开；可调项按 Vape 风格保留：
+  `Predict hurt resist ticks`、`Predict early ticks`、`Predict block ticks`、`Predict random early ticks`、
+  `Predict max ping comp ticks`、`Lag after block mode`（None / Post / Pre）、`Lag after block time`、
+  `Require left click`、`Require right click`、`Only AutoClicker`，以及 `Range`、`FOV` 与目标过滤开关
+  （`Players`、`Mobs`、`Animals`、`Bosses`、`Friends`、`Enemies`、`Teammates`、`Bots`）。
+- **新增 BlockHit 模式 `Lag2`**（移植自 RavenB4 `AutoBlockModule`，介绍：`Blatant: this mode might cause you got banned`）：
+  目标在范围内、受击硬直衰减到阈值后自动举盾，持续「Max hold + 随机 hold（两次随机取最小）」后松开并进入冷却；
+  支持击退包打断、出包延迟队列（`Lag chance` 累加器、`Lag duration`、`Flush on attack`、`Flush on interact item`）、
+  范围外取消右键等；可调项全部保留：`Max hurt time`、`Max hold duration`、`Random hold duration`、`Cooldown`、`Range`、
+  `Lag chance`、`Lag duration`、`Disable block out of range`、`Disable while chasing`、`Force block animation`、
+  `Ignore mobs`、`Ignore teammates`、`Only while left clicking`、`Only while right clicking`、`Only while targeting`、
+  `Flush on attack`、`Flush on interact item`。
+- **模式下拉项支持单独描述**：`SubModuleValue` 实现 `DescribedOption`，模式下拉可显示各自的介绍文字。
+- **BlockHit 仅在 1.8.9 及更低版本（1.7.10 / 1.8.9 等）显示**：高版本已移除剑格挡，模块不再注册；
+  `LeftClicker` 与 `ItemMacroAction` 中对 `BlockHit` 判空，避免高版本空指针。
+
 ### 调整
 
 - **版本号统一为 4.21.68**：`build.gradle` 的 `version` 升级后，产物名（`Vape-v4.21.68.exe`）、

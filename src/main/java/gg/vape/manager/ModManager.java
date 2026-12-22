@@ -199,7 +199,6 @@ implements EventListener {
         coreModules[48] = new Sprint();
         coreModules[49] = new Health();
         coreModules[50] = new HitSelect();
-        coreModules[51] = new BlockHit();
         SilentAura silentAura = new SilentAura();
         coreModules[52] = silentAura;
         coreModules[53] = new SilentAuraClicker(silentAura);
@@ -222,6 +221,8 @@ implements EventListener {
         GuiComponent[] preservedLegacyComponents = legacyComponentsSnapshot;
         ModRegistrationBuilder.create().setModule(new Freecam()).addVersionConstraint(ForgeVersion.MC_1_16_5.b()).addVersionConstraint(ForgeVersion.MC_1_21_11.n()).registerWith(this);
         this.registerModules(Stream.of(new InvWalk()), ModManager::addMinecraft189Constraint);
+        // BlockHit relies on legacy sword blocking (removed in 1.9), keep it on 1.7.10 / 1.8.9 and older only.
+        ModRegistrationBuilder.create().setModule(new BlockHit()).addVersionConstraint(ForgeVersion.MC_1_8_9.H()).registerWith(this);
         this.registerModules(Stream.of(new Backtrack()), ModManager::addBacktrackVersionConstraints);
         this.registerModules(Stream.of(new AutoFish(), new BedBreaker(), new AutoLadder(), new Clutch(), new FakeLag()), ModManager::addMinecraft1710Constraint);
         this.registerModules(Stream.of(new AntiBot()));

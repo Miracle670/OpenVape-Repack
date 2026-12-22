@@ -22,13 +22,6 @@
   `Predict max ping comp ticks`、`Lag after block mode`（None / Post / Pre）、`Lag after block time`、
   `Require left click`、`Require right click`、`Only AutoClicker`，以及 `Range`、`FOV` 与目标过滤开关
   （`Players`、`Mobs`、`Animals`、`Bosses`、`Friends`、`Enemies`、`Teammates`、`Bots`）。
-- **新增 BlockHit 模式 `Lag2`**（移植自 RavenB4 `AutoBlockModule`，介绍：`Blatant: this mode might cause you got banned`）：
-  目标在范围内、受击硬直衰减到阈值后自动举盾，持续「Max hold + 随机 hold（两次随机取最小）」后松开并进入冷却；
-  支持击退包打断、出包延迟队列（`Lag chance` 累加器、`Lag duration`、`Flush on attack`、`Flush on interact item`）、
-  范围外取消右键等；可调项全部保留：`Max hurt time`、`Max hold duration`、`Random hold duration`、`Cooldown`、`Range`、
-  `Lag chance`、`Lag duration`、`Disable block out of range`、`Disable while chasing`、`Force block animation`、
-  `Ignore mobs`、`Ignore teammates`、`Only while left clicking`、`Only while right clicking`、`Only while targeting`、
-  `Flush on attack`、`Flush on interact item`。
 - **模式下拉项支持单独描述**：`SubModuleValue` 实现 `DescribedOption`，模式下拉可显示各自的介绍文字。
 - **BlockHit 仅在 1.8.9 及更低版本（1.7.10 / 1.8.9 等）显示**：高版本已移除剑格挡，模块不再注册；
   `LeftClicker` 与 `ItemMacroAction` 中对 `BlockHit` 判空，避免高版本空指针。

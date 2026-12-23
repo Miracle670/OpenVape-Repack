@@ -28,9 +28,9 @@
   状态机按「发包 → 等待客户端世界确认（超时重试）→ 下一步」推进，支持 Safe anchor、Double anchor、
   爆炸物白名单与 On bind / On place。
 - **Packet 模式可调项**：`Packet timeout`（默认 10 ticks，确认等待）、`Packet attempts`（默认 4 次，单步最大发包次数）、
-  `Swing packet`（默认开启，每次动作后发挥手包）、`Silent aim`（默认开启，只旋转发包朝向、客户端镜头不变）、
-  `Smooth`（0–100%，默认 0；0 为瞬间转向，越高转向越慢越平滑，平滑期间逐 tick 发送旋转包对齐后再交互）；
-  `Aim assist`、`Silent aim`（Legit）、`Aim speed` 仅在 Legit 模式显示。
+  `Swing packet`（默认开启，每次动作后发挥手包）、`Silent aim`（默认开启，只旋转发包朝向、客户端镜头不变，
+  并在第三人称渲染时为模型套用仅渲染转头动画）、`Smooth`（0–100%，默认 20%；0 为瞬间转向，越高转向越慢越平滑，
+  平滑期间逐 tick 发送旋转包对齐后再交互）；`Aim assist`、`Silent aim`（Legit）、`Aim speed` 仅在 Legit 模式显示。
 - **修复 Legit 模式扩展面放置**：`computeBaseAimPoint` 改为瞄准支撑块被点击面的中心
   （原先固定瞄准顶面中心，点击侧面时会放到错误位置）。
 - 映射层补充 `BlockHitResult` 构造（`Vec3, Direction, BlockPos, boolean`）与 `BlockRayTraceResult.create` 包装。

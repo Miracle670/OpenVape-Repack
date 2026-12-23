@@ -2,6 +2,9 @@ package gg.vape.module.blatant;
 
 import gg.vape.Vape;
 import gg.vape.event.EventHandler;
+import gg.vape.event.EventPriority;
+import gg.vape.event.impl.EventPostRenderWorldPass;
+import gg.vape.event.impl.EventPreRenderWorldPass;
 import gg.vape.event.impl.EventPreTick;
 import gg.vape.event.impl.EventRightClickMouse;
 import gg.vape.module.Category;
@@ -96,8 +99,16 @@ extends Mod {
     private final BooleanValue packetSilentAim;
     private final NumberValue packetSmooth;
     private boolean packetViewActive;
+    private boolean packetViewSilent;
     private float packetYaw;
     private float packetPitch;
+    private boolean renderRotationActive;
+    private float savedRenderYaw;
+    private float savedRenderPrevYaw;
+    private float savedRenderPitch;
+    private float savedRenderPrevPitch;
+    private float savedRenderBodyYaw;
+    private float savedRenderPrevBodyYaw;
     private int pendingUseSlot = -1;
     private boolean pendingUseHeld;
     private double pendingUseX;
@@ -207,7 +218,7 @@ extends Mod {
                 "Sends an arm swing packet after every packet action");
         this.packetSilentAim = BooleanValue.createFull(this, "packet-silent-aim", "Silent aim", true,
                 "Rotates only the packets sent to the server, your camera stays where you look");
-        this.packetSmooth = NumberValue.create(this, "Smooth", "#", "%", 0.0, 0.0, 100.0, 1.0,
+        this.packetSmooth = NumberValue.create(this, "Smooth", "#", "%", 0.0, 20.0, 100.0, 1.0,
                 "Smoothness of the forced packet rotation\n0% = instant turn, higher = slower and smoother");
         this.doubleAnchor = BooleanValue.create(this, "Double anchor", false, "Places a second anchor on detonation, then charges it\nWill require lower delay to work reliably");
         this.safeAnchor = BooleanValue.create(this, "Safe anchor", false, "Places a glowstone block between you and the anchor before charging\nto reduce explosion damage by providing block cover");
@@ -561,8 +572,8 @@ extends Mod {
                     (double)obstruction.D() + 1.0, (double)obstruction.B() + 1.0,
                     (double)obstruction.G() + 1.0);
         }
-        float currentYaw = player.J();
-        float currentPitch = player.V();
+        float currentYaw = this.isPacketAction() && this.packetViewActive ? this.packetYaw : player.J();
+        float currentPitch = this.isPacketAction() && this.packetViewActive ? this.packetPitch : player.V();
         double reachDistance = Minecraft.playerController().N();
         Vec3 bestPoint = null;
         double bestAngularDistance = Double.MAX_VALUE;
@@ -1154,7 +1165,12 @@ extends Mod {
     }
 
     private boolean packetSendAnchorUse(EntityPlayerSP player, InventoryPlayer inventory, int slot) {
-        Vec3 hitPoint = this.findBestAnchorFace(player, this.shieldBlock);
+        Vec3 hitPoint;
+        if (this.pendingUseSlot == slot) {
+            hitPoint = Vec3.create(this.pendingUseX, this.pendingUseY, this.pendingUseZ);
+        } else {
+            hitPoint = this.findBestAnchorFace(player, this.shieldBlock);
+        }
         EnumFacing facing;
         if (hitPoint == null) {
             facing = EnumFacing.g("up");
@@ -1252,6 +1268,7 @@ extends Mod {
             this.packetYaw = player.J();
             this.packetPitch = player.V();
             this.packetViewActive = true;
+            this.packetViewSilent = silent;
         }
         double smoothPercent = (Double)this.packetSmooth.getValue();
         float yaw;
@@ -1296,13 +1313,66 @@ extends Mod {
         if (!this.packetViewActive) {
             return;
         }
-        boolean wasSilent = this.packetSilentAim.getEffectiveValue().booleanValue();
+        boolean wasSilent = this.packetViewSilent;
         this.packetViewActive = false;
+        this.packetViewSilent = false;
+        this.restorePacketRenderRotation(player);
         if (wasSilent && player != null && player.isNotNull() && player.sendQueue().isNotNull()) {
             player.sendQueue().addToSendQueue(C06PacketPlayerPositionLook.create(
                     player.z(), player.N(), player.h(),
                     player.J(), player.V(), player.b$src$Z$fqlxe4()));
         }
+    }
+
+    private void applyPacketRenderRotation(EntityPlayerSP player) {
+        if (player == null || player.isNull() || this.renderRotationActive) {
+            return;
+        }
+        this.savedRenderYaw = player.J();
+        this.savedRenderPrevYaw = player.j();
+        this.savedRenderPitch = player.V();
+        this.savedRenderPrevPitch = player.D();
+        this.savedRenderBodyYaw = player.W$src$F$153nzpr();
+        this.savedRenderPrevBodyYaw = player.S$src$F$151gtcb();
+        this.renderRotationActive = true;
+        player.z(this.packetYaw);
+        player.o(this.packetYaw);
+        player.X(this.packetYaw);
+        player.Y(this.packetYaw);
+        player.C(this.packetPitch);
+        player.l(this.packetPitch);
+    }
+
+    private void restorePacketRenderRotation(EntityPlayerSP player) {
+        if (!this.renderRotationActive) {
+            return;
+        }
+        this.renderRotationActive = false;
+        if (player == null || player.isNull()) {
+            return;
+        }
+        player.H(this.savedRenderYaw);
+        player.D(this.savedRenderPrevYaw);
+        player.X(this.savedRenderBodyYaw);
+        player.Y(this.savedRenderPrevBodyYaw);
+        player.C(this.savedRenderPitch);
+        player.l(this.savedRenderPrevPitch);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onPreRenderWorldPass(EventPreRenderWorldPass event) {
+        if (!this.isPacketAction() || !this.packetViewActive || !this.packetViewSilent) {
+            return;
+        }
+        this.applyPacketRenderRotation(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onPostRenderWorldPass(EventPostRenderWorldPass event) {
+        if (!this.renderRotationActive) {
+            return;
+        }
+        this.restorePacketRenderRotation(event.getPlayer());
     }
 
     private void finishPacketSequence() {

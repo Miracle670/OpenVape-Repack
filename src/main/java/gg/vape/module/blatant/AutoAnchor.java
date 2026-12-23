@@ -93,6 +93,16 @@ extends Mod {
     private final NumberValue packetTimeout;
     private final NumberValue packetRetries;
     private final BooleanValue packetSwing;
+    private final BooleanValue packetSilentAim;
+    private final NumberValue packetSmooth;
+    private boolean packetViewActive;
+    private float packetYaw;
+    private float packetPitch;
+    private int pendingUseSlot = -1;
+    private boolean pendingUseHeld;
+    private double pendingUseX;
+    private double pendingUseY;
+    private double pendingUseZ;
     private PacketPhase packetPhase = PacketPhase.IDLE;
     private int packetWaitTicks;
     private int packetAttempts;
@@ -195,6 +205,10 @@ extends Mod {
                 "Maximum packet attempts per action in Packet mode");
         this.packetSwing = BooleanValue.create(this, "Swing packet", true,
                 "Sends an arm swing packet after every packet action");
+        this.packetSilentAim = BooleanValue.createFull(this, "packet-silent-aim", "Silent aim", true,
+                "Rotates only the packets sent to the server, your camera stays where you look");
+        this.packetSmooth = NumberValue.create(this, "Smooth", "#", "%", 0.0, 0.0, 100.0, 1.0,
+                "Smoothness of the forced packet rotation\n0% = instant turn, higher = slower and smoother");
         this.doubleAnchor = BooleanValue.create(this, "Double anchor", false, "Places a second anchor on detonation, then charges it\nWill require lower delay to work reliably");
         this.safeAnchor = BooleanValue.create(this, "Safe anchor", false, "Places a glowstone block between you and the anchor before charging\nto reduce explosion damage by providing block cover");
         this.explosionItemWhitelist = BooleanValue.create(this, "Explosion item whitelist", false, "Swaps to the first whitelisted hotbar item before exploding\ninstead of swapping back to the anchor");
@@ -206,12 +220,14 @@ extends Mod {
         this.timer = new TimerUtil();
         this.state = AnchorMacroState.FINDING_ITEMS;
         this.addValue(this.mode, this.actionMode, this.packetTimeout, this.packetRetries, this.packetSwing,
+                this.packetSilentAim, this.packetSmooth,
                 this.doubleAnchor, this.safeAnchor, this.explosionItemWhitelist, this.explosionItem,
                 this.aimAssist, this.silentAim, this.aimSpeed, this.delay);
         this.explosionItemWhitelist.addDependentValues(this.explosionItem);
         this.aimAssist.addDependentValues(this.silentAim, this.aimSpeed);
         this.actionMode.addModeDependentValues(this.legitAction, this.aimAssist, this.silentAim, this.aimSpeed);
-        this.actionMode.addModeDependentValues(this.packetAction, this.packetTimeout, this.packetRetries, this.packetSwing);
+        this.actionMode.addModeDependentValues(this.packetAction, this.packetTimeout, this.packetRetries,
+                this.packetSwing, this.packetSilentAim, this.packetSmooth);
         this.rotationClaim.setPriority(this, 8);
     }
 
@@ -423,6 +439,7 @@ extends Mod {
 
     @Override
     public void onDisable() {
+        this.restorePacketView(Minecraft.thePlayer());
         this.releaseRotation();
         this.restorePrevSlot();
         this.resetState();
@@ -914,6 +931,9 @@ extends Mod {
         this.packetPhase = PacketPhase.IDLE;
         this.packetAttempts = 0;
         this.packetWaitTicks = 0;
+        this.packetViewActive = false;
+        this.pendingUseSlot = -1;
+        this.pendingUseHeld = false;
     }
 
     private int getPacketTimeoutTicks() {
@@ -945,8 +965,10 @@ extends Mod {
                     this.packetPhase = PacketPhase.CHARGE_ANCHOR;
                     return;
                 }
-                this.sendForcedUse(player, inventory, this.glowstoneSlot, this.shieldSupportPos,
-                        this.shieldFacing, this.faceCenter(this.shieldSupportPos, this.shieldFacing));
+                if (!this.sendForcedUse(player, inventory, this.glowstoneSlot, this.shieldSupportPos,
+                        this.shieldFacing, this.faceCenter(this.shieldSupportPos, this.shieldFacing))) {
+                    return;
+                }
                 this.packetAttempts = 0;
                 this.packetWaitTicks = this.getPacketTimeoutTicks();
                 this.packetPhase = PacketPhase.WAIT_SHIELD;
@@ -979,8 +1001,10 @@ extends Mod {
                     this.finishPacketSequence();
                     return;
                 }
-                this.sendForcedUse(player, inventory, this.anchorSlot, this.baseBlockPos,
-                        this.hitFacing, this.faceCenter(this.baseBlockPos, this.hitFacing));
+                if (!this.sendForcedUse(player, inventory, this.anchorSlot, this.baseBlockPos,
+                        this.hitFacing, this.faceCenter(this.baseBlockPos, this.hitFacing))) {
+                    return;
+                }
                 this.packetAttempts = 0;
                 this.packetWaitTicks = this.getPacketTimeoutTicks();
                 this.packetPhase = PacketPhase.WAIT_ANCHOR;
@@ -1012,7 +1036,9 @@ extends Mod {
                     this.finishPacketSequence();
                     return;
                 }
-                this.packetSendAnchorUse(player, inventory, this.glowstoneSlot);
+                if (!this.packetSendAnchorUse(player, inventory, this.glowstoneSlot)) {
+                    return;
+                }
                 this.resetActionTimer();
                 this.packetPhase = PacketPhase.DETONATE_ANCHOR;
                 return;
@@ -1026,7 +1052,9 @@ extends Mod {
                     return;
                 }
                 this.explosionSlot = this.findExplosionSlot(inventory);
-                this.packetSendAnchorUse(player, inventory, this.explosionSlot);
+                if (!this.packetSendAnchorUse(player, inventory, this.explosionSlot)) {
+                    return;
+                }
                 this.packetAttempts = 0;
                 this.packetWaitTicks = this.getPacketTimeoutTicks();
                 this.packetPhase = PacketPhase.WAIT_DETONATE;
@@ -1125,7 +1153,7 @@ extends Mod {
         return true;
     }
 
-    private void packetSendAnchorUse(EntityPlayerSP player, InventoryPlayer inventory, int slot) {
+    private boolean packetSendAnchorUse(EntityPlayerSP player, InventoryPlayer inventory, int slot) {
         Vec3 hitPoint = this.findBestAnchorFace(player, this.shieldBlock);
         EnumFacing facing;
         if (hitPoint == null) {
@@ -1134,7 +1162,7 @@ extends Mod {
         } else {
             facing = this.deriveFacing(this.anchorPos, hitPoint);
         }
-        this.sendForcedUse(player, inventory, slot, this.anchorPos, facing, hitPoint);
+        return this.sendForcedUse(player, inventory, slot, this.anchorPos, facing, hitPoint);
     }
 
     private EnumFacing deriveFacing(BlockPos pos, Vec3 point) {
@@ -1171,16 +1199,34 @@ extends Mod {
         return EnumFacing.g(localZ >= 0.5 ? "south" : "north");
     }
 
-    private void sendForcedUse(EntityPlayerSP player, InventoryPlayer inventory, int slot,
-                               BlockPos blockPos, EnumFacing facing, Vec3 hitPoint) {
+    private boolean matchesPendingPoint(Vec3 point) {
+        return Math.abs(point.getX() - this.pendingUseX) < 0.01
+                && Math.abs(point.getY() - this.pendingUseY) < 0.01
+                && Math.abs(point.getZ() - this.pendingUseZ) < 0.01;
+    }
+
+    private boolean sendForcedUse(EntityPlayerSP player, InventoryPlayer inventory, int slot,
+                                  BlockPos blockPos, EnumFacing facing, Vec3 hitPoint) {
         if (slot < 0 || blockPos == null || facing == null || hitPoint == null) {
-            return;
+            return false;
         }
-        inventory.g(slot);
-        if (player.sendQueue().isNotNull()) {
-            player.sendQueue().addToSendQueue(CPacketHeldItemChange.create(slot));
+        if (this.pendingUseSlot != slot || !this.matchesPendingPoint(hitPoint)) {
+            this.pendingUseSlot = slot;
+            this.pendingUseHeld = false;
+            this.pendingUseX = hitPoint.getX();
+            this.pendingUseY = hitPoint.getY();
+            this.pendingUseZ = hitPoint.getZ();
         }
-        this.forceFacePoint(player, hitPoint);
+        if (!this.pendingUseHeld) {
+            inventory.g(slot);
+            if (player.sendQueue().isNotNull()) {
+                player.sendQueue().addToSendQueue(CPacketHeldItemChange.create(slot));
+            }
+            this.pendingUseHeld = true;
+        }
+        if (!this.stepPacketRotation(player, hitPoint)) {
+            return false;
+        }
         BlockRayTraceResult hitResult = BlockRayTraceResult.create(hitPoint, facing, blockPos);
         Vape.INSTANCE.getMappings().hj.e(
                 Minecraft.playerController().getObject(),
@@ -1191,22 +1237,76 @@ extends Mod {
         if (this.packetSwing.getEffectiveValue().booleanValue() && player.sendQueue().isNotNull()) {
             player.sendQueue().addToSendQueue(CPacketAnimation.create());
         }
+        this.pendingUseSlot = -1;
+        this.pendingUseHeld = false;
+        return true;
     }
 
-    private void forceFacePoint(EntityPlayerSP player, Vec3 targetPoint) {
+    private boolean stepPacketRotation(EntityPlayerSP player, Vec3 targetPoint) {
         Vec3 eyePosition = Vec3.create(player.z(), player.N() + (double)player.X(), player.h());
         RotationAngles angles = RotationVectorMath.H(eyePosition, targetPoint, player.J(), false);
-        player.H(angles.getYaw());
-        player.z(angles.getYaw());
-        player.C(angles.getPitch());
+        float targetYaw = angles.getYaw();
+        float targetPitch = angles.getPitch();
+        boolean silent = this.packetSilentAim.getEffectiveValue().booleanValue();
+        if (!this.packetViewActive) {
+            this.packetYaw = player.J();
+            this.packetPitch = player.V();
+            this.packetViewActive = true;
+        }
+        double smoothPercent = (Double)this.packetSmooth.getValue();
+        float yaw;
+        float pitch;
+        boolean aligned;
+        if (smoothPercent <= 0.5) {
+            yaw = targetYaw;
+            pitch = targetPitch;
+            aligned = true;
+        } else {
+            float alpha = (float)(1.0 - 0.85 * Math.min(1.0, smoothPercent / 100.0));
+            float yawDelta = MathUtil.wrapAngleTo180(targetYaw - this.packetYaw);
+            float pitchDelta = targetPitch - this.packetPitch;
+            this.packetYaw += yawDelta * alpha;
+            this.packetPitch += pitchDelta * alpha;
+            float remainingYaw = Math.abs(MathUtil.wrapAngleTo180(targetYaw - this.packetYaw));
+            float remainingPitch = Math.abs(targetPitch - this.packetPitch);
+            aligned = remainingYaw < 0.75f && remainingPitch < 0.75f;
+            if (aligned) {
+                this.packetYaw = targetYaw;
+                this.packetPitch = targetPitch;
+            }
+            yaw = this.packetYaw;
+            pitch = this.packetPitch;
+        }
+        this.packetYaw = yaw;
+        this.packetPitch = pitch;
+        if (!silent) {
+            player.H(yaw);
+            player.z(yaw);
+            player.C(pitch);
+        }
         if (player.sendQueue().isNotNull()) {
             player.sendQueue().addToSendQueue(C06PacketPlayerPositionLook.create(
                     player.z(), player.N(), player.h(),
-                    angles.getYaw(), angles.getPitch(), player.b$src$Z$fqlxe4()));
+                    yaw, pitch, player.b$src$Z$fqlxe4()));
+        }
+        return aligned;
+    }
+
+    private void restorePacketView(EntityPlayerSP player) {
+        if (!this.packetViewActive) {
+            return;
+        }
+        boolean wasSilent = this.packetSilentAim.getEffectiveValue().booleanValue();
+        this.packetViewActive = false;
+        if (wasSilent && player != null && player.isNotNull() && player.sendQueue().isNotNull()) {
+            player.sendQueue().addToSendQueue(C06PacketPlayerPositionLook.create(
+                    player.z(), player.N(), player.h(),
+                    player.J(), player.V(), player.b$src$Z$fqlxe4()));
         }
     }
 
     private void finishPacketSequence() {
+        this.restorePacketView(Minecraft.thePlayer());
         this.restorePrevSlot();
         this.releaseRotation();
         this.resetState();

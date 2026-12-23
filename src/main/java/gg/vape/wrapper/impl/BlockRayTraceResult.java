@@ -10,6 +10,10 @@ extends RayTraceResult {
         return new BlockRayTraceResult(BlockRayTraceResult.vapeInstance.getMappings().blockRayTraceResult.createMiss(hitLocation.getObject(), direction.getObject(), blockPos.getObject()));
     }
 
+    public static BlockRayTraceResult create(Vec3 hitLocation, EnumFacing direction, BlockPos blockPos) {
+        return new BlockRayTraceResult(BlockRayTraceResult.vapeInstance.getMappings().blockRayTraceResult.create(hitLocation.getObject(), direction.getObject(), blockPos.getObject(), false));
+    }
+
     public boolean isInside() {
         return BlockRayTraceResult.vapeInstance.getMappings().blockRayTraceResult.isInside(this.I);
     }

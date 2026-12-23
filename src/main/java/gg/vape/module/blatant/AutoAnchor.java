@@ -11,6 +11,7 @@ import gg.vape.module.blatant.autoanchor.AnchorMacroState;
 import gg.vape.module.blatant.autoanchor.AnchorObstructionPlacementCandidate;
 import gg.vape.module.control.SharedModuleControlClaims;
 import gg.vape.module.utility.clutch.ClutchPlacementPathUtils;
+import gg.vape.module.utility.inventory.cleaner.DescribedOption;
 import gg.vape.notification.NotificationText;
 import gg.vape.notification.NotificationType;
 import gg.vape.rotation.AdaptiveRotationController;
@@ -36,8 +37,13 @@ import gg.vape.value.RandomValue;
 import gg.vape.wrapper.impl.AxisAlignedBB;
 import gg.vape.wrapper.impl.Block;
 import gg.vape.wrapper.impl.BlockPos;
+import gg.vape.wrapper.impl.BlockRayTraceResult;
+import gg.vape.wrapper.impl.C06PacketPlayerPositionLook;
+import gg.vape.wrapper.impl.CPacketAnimation;
+import gg.vape.wrapper.impl.CPacketHeldItemChange;
 import gg.vape.wrapper.impl.EntityPlayerSP;
 import gg.vape.wrapper.impl.EnumFacing;
+import gg.vape.wrapper.impl.EnumHand;
 import gg.vape.wrapper.impl.InventoryPlayer;
 import gg.vape.wrapper.impl.Item;
 import gg.vape.wrapper.impl.ItemStack;
@@ -53,6 +59,43 @@ import java.util.List;
 
 public class AutoAnchor
 extends Mod {
+    private enum PacketPhase {
+        IDLE,
+        FIND_ITEMS,
+        PLACE_SHIELD,
+        WAIT_SHIELD,
+        PLACE_ANCHOR,
+        WAIT_ANCHOR,
+        CHARGE_ANCHOR,
+        DETONATE_ANCHOR,
+        WAIT_DETONATE
+    }
+
+    private static final class DescribedModeOption
+    extends ModeOption
+    implements DescribedOption {
+        private final String description;
+
+        private DescribedModeOption(String name, String description) {
+            super(name);
+            this.description = description;
+        }
+
+        @Override
+        public String getDescription() {
+            return this.description;
+        }
+    }
+
+    private final DescribedModeOption legitAction = new DescribedModeOption("Legit", "A safe mode,can let you bypass anticheat.");
+    private final DescribedModeOption packetAction = new DescribedModeOption("Packet", "\u00a7cBlatant\u00a7r:this mode isn't safe,it can cause you to get banned！");
+    private final ModeValue actionMode;
+    private final NumberValue packetTimeout;
+    private final NumberValue packetRetries;
+    private final BooleanValue packetSwing;
+    private PacketPhase packetPhase = PacketPhase.IDLE;
+    private int packetWaitTicks;
+    private int packetAttempts;
     private final BooleanValue explosionItemWhitelist;
     private final BooleanValue safeAnchor;
     private BlockPos anchorPos;
@@ -143,6 +186,15 @@ extends Mod {
     public AutoAnchor() {
         super("AutoAnchor", -8109323, Category.UTILITY, "Places, charges, and detonates a respawn anchor");
         this.mode = ModeValue.create((Object)this, "Mode", "On bind - places, charges, and detonates on keybind press\nOn place - automatically charges and detonates after you place an anchor", (ModeSelection)this.onBindMode, this.onBindMode, this.onPlaceMode);
+        this.actionMode = ModeValue.create((Object)this, "Action mode",
+                "Legit: A safe mode,can let you bypass anticheat.\nPacket: \u00a7cBlatant\u00a7r:this mode isn't safe,it can cause you to get banned！",
+                this.legitAction, this.legitAction, this.packetAction);
+        this.packetTimeout = NumberValue.create(this, "Packet timeout", "#", "ticks", 1.0, 10.0, 40.0, 1.0,
+                "Ticks to wait for the client world to confirm each packet action before retrying");
+        this.packetRetries = NumberValue.create(this, "Packet attempts", "#", "", 1.0, 4.0, 10.0, 1.0,
+                "Maximum packet attempts per action in Packet mode");
+        this.packetSwing = BooleanValue.create(this, "Swing packet", true,
+                "Sends an arm swing packet after every packet action");
         this.doubleAnchor = BooleanValue.create(this, "Double anchor", false, "Places a second anchor on detonation, then charges it\nWill require lower delay to work reliably");
         this.safeAnchor = BooleanValue.create(this, "Safe anchor", false, "Places a glowstone block between you and the anchor before charging\nto reduce explosion damage by providing block cover");
         this.explosionItemWhitelist = BooleanValue.create(this, "Explosion item whitelist", false, "Swaps to the first whitelisted hotbar item before exploding\ninstead of swapping back to the anchor");
@@ -153,9 +205,13 @@ extends Mod {
         this.delay = RandomValue.createWithDescription(this, "Delay", "#", "ms", 0.0, 50.0, 100.0, 500.0, 1.0, "Delay between each action");
         this.timer = new TimerUtil();
         this.state = AnchorMacroState.FINDING_ITEMS;
-        this.addValue(this.mode, this.doubleAnchor, this.safeAnchor, this.explosionItemWhitelist, this.explosionItem, this.aimAssist, this.silentAim, this.aimSpeed, this.delay);
+        this.addValue(this.mode, this.actionMode, this.packetTimeout, this.packetRetries, this.packetSwing,
+                this.doubleAnchor, this.safeAnchor, this.explosionItemWhitelist, this.explosionItem,
+                this.aimAssist, this.silentAim, this.aimSpeed, this.delay);
         this.explosionItemWhitelist.addDependentValues(this.explosionItem);
         this.aimAssist.addDependentValues(this.silentAim, this.aimSpeed);
+        this.actionMode.addModeDependentValues(this.legitAction, this.aimAssist, this.silentAim, this.aimSpeed);
+        this.actionMode.addModeDependentValues(this.packetAction, this.packetTimeout, this.packetRetries, this.packetSwing);
         this.rotationClaim.setPriority(this, 8);
     }
 
@@ -237,6 +293,9 @@ extends Mod {
     }
 
     private Vec3 computeBaseAimPoint() {
+        if (this.baseBlockPos != null && this.hitFacing != null) {
+            return this.faceCenter(this.baseBlockPos, this.hitFacing);
+        }
         return this.topCenterOf(this.baseBlockPos);
     }
 
@@ -247,6 +306,9 @@ extends Mod {
         EntityPlayerSP entityPlayerSP = Minecraft.thePlayer();
         if (entityPlayerSP.isNotNull() && entityPlayerSP.V$src$Lgg_vape_wrapper_impl_InventoryPlayer_$erqak6().isNotNull()) {
             entityPlayerSP.V$src$Lgg_vape_wrapper_impl_InventoryPlayer_$erqak6().g(this.prevSlot);
+        }
+        if (this.isPacketAction() && entityPlayerSP.isNotNull() && entityPlayerSP.sendQueue().isNotNull()) {
+            entityPlayerSP.sendQueue().addToSendQueue(CPacketHeldItemChange.create(this.prevSlot));
         }
         this.prevSlot = -1;
     }
@@ -262,8 +324,11 @@ extends Mod {
     @Override
     public void onEnable() {
         this.resetState();
+        this.resetPacketState();
         if (this.onPlaceMode.isSelected()) {
             this.state = AnchorMacroState.IDLE;
+        } else if (this.isPacketAction()) {
+            this.packetPhase = PacketPhase.FIND_ITEMS;
         }
     }
 
@@ -361,6 +426,7 @@ extends Mod {
         this.releaseRotation();
         this.restorePrevSlot();
         this.resetState();
+        this.resetPacketState();
     }
 
     private void placeShield(EntityPlayerSP player, InventoryPlayer inventory) {
@@ -566,6 +632,10 @@ extends Mod {
         if (inventory.isNull()) {
             return;
         }
+        if (this.isPacketAction()) {
+            this.tickPacketMode(player, inventory);
+            return;
+        }
         if (this.state == AnchorMacroState.IDLE) {
             if (this.onBindMode.isSelected()) {
                 this.setEnabled(false, true);
@@ -749,7 +819,10 @@ extends Mod {
 
     @EventHandler
     public void onRightClick(EventRightClickMouse eventRightClickMouse) {
-        if (!this.onPlaceMode.isSelected() || this.state != AnchorMacroState.IDLE) {
+        if (!this.onPlaceMode.isSelected()) {
+            return;
+        }
+        if (this.isPacketAction() ? this.packetPhase != PacketPhase.IDLE : this.state != AnchorMacroState.IDLE) {
             return;
         }
         EntityPlayerSP player = Minecraft.thePlayer();
@@ -782,6 +855,14 @@ extends Mod {
         this.hitFacing = hitFace;
         this.anchorPos = hitPos.offset(hitFace);
         this.prevSlot = inventory.v();
+        if (this.isPacketAction()) {
+            this.doubleAnchorDone = false;
+            this.explosionSlot = -1;
+            this.packetAttempts = 0;
+            this.packetWaitTicks = this.getPacketTimeoutTicks();
+            this.packetPhase = PacketPhase.WAIT_ANCHOR;
+            return;
+        }
         this.state = AnchorMacroState.WAITING_FOR_ANCHOR;
         this.retries = 0;
         this.waitRetries = 0;
@@ -823,6 +904,319 @@ extends Mod {
         this.shieldChargeRetries = 0;
         this.shieldStarted = false;
         this.shieldStep = 0;
+    }
+
+    private boolean isPacketAction() {
+        return this.packetAction.isSelected();
+    }
+
+    private void resetPacketState() {
+        this.packetPhase = PacketPhase.IDLE;
+        this.packetAttempts = 0;
+        this.packetWaitTicks = 0;
+    }
+
+    private int getPacketTimeoutTicks() {
+        return (int)Math.round((Double)this.packetTimeout.getValue());
+    }
+
+    private int getPacketRetryLimit() {
+        return (int)Math.round((Double)this.packetRetries.getValue());
+    }
+
+    private void tickPacketMode(EntityPlayerSP player, InventoryPlayer inventory) {
+        switch (this.packetPhase) {
+            case IDLE: {
+                if (this.onBindMode.isSelected()) {
+                    this.setEnabled(false, true);
+                }
+                return;
+            }
+            case FIND_ITEMS: {
+                this.packetFindItems(inventory);
+                return;
+            }
+            case PLACE_SHIELD: {
+                if (!this.timer.hasTimeElapsed(this.actionDelay)) {
+                    return;
+                }
+                if (this.shieldSupportPos == null || this.shieldFacing == null) {
+                    this.resetActionTimer();
+                    this.packetPhase = PacketPhase.CHARGE_ANCHOR;
+                    return;
+                }
+                this.sendForcedUse(player, inventory, this.glowstoneSlot, this.shieldSupportPos,
+                        this.shieldFacing, this.faceCenter(this.shieldSupportPos, this.shieldFacing));
+                this.packetAttempts = 0;
+                this.packetWaitTicks = this.getPacketTimeoutTicks();
+                this.packetPhase = PacketPhase.WAIT_SHIELD;
+                return;
+            }
+            case WAIT_SHIELD: {
+                if (this.isShieldBlockClear()) {
+                    this.resetActionTimer();
+                    this.packetPhase = PacketPhase.CHARGE_ANCHOR;
+                    return;
+                }
+                if (this.packetWaitTicks > 0) {
+                    --this.packetWaitTicks;
+                    return;
+                }
+                if (++this.packetAttempts > this.getPacketRetryLimit()) {
+                    this.resetActionTimer();
+                    this.packetPhase = PacketPhase.CHARGE_ANCHOR;
+                    return;
+                }
+                this.resetActionTimer();
+                this.packetPhase = PacketPhase.PLACE_SHIELD;
+                return;
+            }
+            case PLACE_ANCHOR: {
+                if (!this.timer.hasTimeElapsed(this.actionDelay)) {
+                    return;
+                }
+                if (this.baseBlockPos == null || this.hitFacing == null || this.anchorPos == null) {
+                    this.finishPacketSequence();
+                    return;
+                }
+                this.sendForcedUse(player, inventory, this.anchorSlot, this.baseBlockPos,
+                        this.hitFacing, this.faceCenter(this.baseBlockPos, this.hitFacing));
+                this.packetAttempts = 0;
+                this.packetWaitTicks = this.getPacketTimeoutTicks();
+                this.packetPhase = PacketPhase.WAIT_ANCHOR;
+                return;
+            }
+            case WAIT_ANCHOR: {
+                if (this.isAnchorPresent()) {
+                    this.packetAttempts = 0;
+                    this.packetProceedAfterAnchor(player, inventory);
+                    return;
+                }
+                if (this.packetWaitTicks > 0) {
+                    --this.packetWaitTicks;
+                    return;
+                }
+                if (++this.packetAttempts > this.getPacketRetryLimit()) {
+                    this.finishPacketSequence();
+                    return;
+                }
+                this.resetActionTimer();
+                this.packetPhase = PacketPhase.PLACE_ANCHOR;
+                return;
+            }
+            case CHARGE_ANCHOR: {
+                if (!this.timer.hasTimeElapsed(this.actionDelay)) {
+                    return;
+                }
+                if (this.anchorPos == null) {
+                    this.finishPacketSequence();
+                    return;
+                }
+                this.packetSendAnchorUse(player, inventory, this.glowstoneSlot);
+                this.resetActionTimer();
+                this.packetPhase = PacketPhase.DETONATE_ANCHOR;
+                return;
+            }
+            case DETONATE_ANCHOR: {
+                if (!this.timer.hasTimeElapsed(this.actionDelay)) {
+                    return;
+                }
+                if (this.anchorPos == null) {
+                    this.finishPacketSequence();
+                    return;
+                }
+                this.explosionSlot = this.findExplosionSlot(inventory);
+                this.packetSendAnchorUse(player, inventory, this.explosionSlot);
+                this.packetAttempts = 0;
+                this.packetWaitTicks = this.getPacketTimeoutTicks();
+                this.packetPhase = PacketPhase.WAIT_DETONATE;
+                return;
+            }
+            case WAIT_DETONATE: {
+                if (!this.isAnchorPresent()) {
+                    if (this.doubleAnchor.getEffectiveValue().booleanValue() && !this.doubleAnchorDone) {
+                        this.doubleAnchorDone = true;
+                        this.resetActionTimer();
+                        this.packetPhase = PacketPhase.PLACE_ANCHOR;
+                        return;
+                    }
+                    this.finishPacketSequence();
+                    return;
+                }
+                if (this.packetWaitTicks > 0) {
+                    --this.packetWaitTicks;
+                    return;
+                }
+                if (++this.packetAttempts > this.getPacketRetryLimit()) {
+                    this.finishPacketSequence();
+                    return;
+                }
+                this.resetActionTimer();
+                this.packetPhase = PacketPhase.CHARGE_ANCHOR;
+                return;
+            }
+            default: {
+                this.finishPacketSequence();
+            }
+        }
+    }
+
+    private void packetFindItems(InventoryPlayer inventory) {
+        this.anchorSlot = this.findHotbarSlot("respawn_anchor");
+        this.glowstoneSlot = this.findHotbarSlot("glowstone");
+        if (this.anchorSlot == -1 || this.glowstoneSlot == -1) {
+            if (this.anchorSlot == -1) {
+                this.notifyMissingItem("Respawn anchor");
+            }
+            if (this.glowstoneSlot == -1) {
+                this.notifyMissingItem("Glowstone");
+            }
+            this.setEnabled(false, true);
+            return;
+        }
+        this.prevSlot = inventory.v();
+        this.explosionSlot = -1;
+        AnchorBlockHitTarget hitTarget = this.findAnchorBlockHit();
+        if (hitTarget == null) {
+            if (++this.packetAttempts > 20) {
+                this.finishPacketSequence();
+            }
+            return;
+        }
+        this.baseBlockPos = hitTarget.getHitPos();
+        this.hitFacing = hitTarget.getHitFace();
+        this.anchorPos = this.baseBlockPos.offset(this.hitFacing);
+        this.packetAttempts = 0;
+        this.resetActionTimer();
+        this.packetPhase = PacketPhase.PLACE_ANCHOR;
+    }
+
+    private void packetProceedAfterAnchor(EntityPlayerSP player, InventoryPlayer inventory) {
+        if (this.packetStartShield(player, inventory)) {
+            this.resetActionTimer();
+            this.packetPhase = PacketPhase.PLACE_SHIELD;
+            return;
+        }
+        this.resetActionTimer();
+        this.packetPhase = PacketPhase.CHARGE_ANCHOR;
+    }
+
+    private boolean packetStartShield(EntityPlayerSP player, InventoryPlayer inventory) {
+        if (!this.safeAnchor.getEffectiveValue().booleanValue()) {
+            return false;
+        }
+        if (this.shieldBlock != null && this.isShieldBlockClear()) {
+            return false;
+        }
+        if (this.glowstoneSlot < 0) {
+            return false;
+        }
+        ItemStack glowstone = inventory.c(this.glowstoneSlot);
+        if (glowstone.isNull() || glowstone.t() < 2) {
+            return false;
+        }
+        AnchorObstructionPlacementCandidate candidate = this.findShieldCandidate(player);
+        if (candidate == null) {
+            return false;
+        }
+        this.shieldBlock = candidate.getBlock();
+        this.shieldSupportPos = BlockPos.d(candidate.getObstructionBlock());
+        this.shieldFacing = candidate.getFacing();
+        return true;
+    }
+
+    private void packetSendAnchorUse(EntityPlayerSP player, InventoryPlayer inventory, int slot) {
+        Vec3 hitPoint = this.findBestAnchorFace(player, this.shieldBlock);
+        EnumFacing facing;
+        if (hitPoint == null) {
+            facing = EnumFacing.g("up");
+            hitPoint = this.faceCenter(this.anchorPos, facing);
+        } else {
+            facing = this.deriveFacing(this.anchorPos, hitPoint);
+        }
+        this.sendForcedUse(player, inventory, slot, this.anchorPos, facing, hitPoint);
+    }
+
+    private EnumFacing deriveFacing(BlockPos pos, Vec3 point) {
+        double localX = point.getX() - (double)pos.getX();
+        double localY = point.getY() - (double)pos.getY();
+        double localZ = point.getZ() - (double)pos.getZ();
+        if (localY > 0.999) {
+            return EnumFacing.g("up");
+        }
+        if (localY < 0.001) {
+            return EnumFacing.g("down");
+        }
+        if (localX < 0.001) {
+            return EnumFacing.g("west");
+        }
+        if (localX > 0.999) {
+            return EnumFacing.g("east");
+        }
+        if (localZ < 0.001) {
+            return EnumFacing.g("north");
+        }
+        if (localZ > 0.999) {
+            return EnumFacing.g("south");
+        }
+        double dx = Math.abs(localX - 0.5);
+        double dy = Math.abs(localY - 0.5);
+        double dz = Math.abs(localZ - 0.5);
+        if (dy >= dx && dy >= dz) {
+            return EnumFacing.g(localY >= 0.5 ? "up" : "down");
+        }
+        if (dx >= dz) {
+            return EnumFacing.g(localX >= 0.5 ? "east" : "west");
+        }
+        return EnumFacing.g(localZ >= 0.5 ? "south" : "north");
+    }
+
+    private void sendForcedUse(EntityPlayerSP player, InventoryPlayer inventory, int slot,
+                               BlockPos blockPos, EnumFacing facing, Vec3 hitPoint) {
+        if (slot < 0 || blockPos == null || facing == null || hitPoint == null) {
+            return;
+        }
+        inventory.g(slot);
+        if (player.sendQueue().isNotNull()) {
+            player.sendQueue().addToSendQueue(CPacketHeldItemChange.create(slot));
+        }
+        this.forceFacePoint(player, hitPoint);
+        BlockRayTraceResult hitResult = BlockRayTraceResult.create(hitPoint, facing, blockPos);
+        Vape.INSTANCE.getMappings().hj.e(
+                Minecraft.playerController().getObject(),
+                player.getObject(),
+                null,
+                EnumHand.mainHand().getObject(),
+                hitResult.getObject());
+        if (this.packetSwing.getEffectiveValue().booleanValue() && player.sendQueue().isNotNull()) {
+            player.sendQueue().addToSendQueue(CPacketAnimation.create());
+        }
+    }
+
+    private void forceFacePoint(EntityPlayerSP player, Vec3 targetPoint) {
+        Vec3 eyePosition = Vec3.create(player.z(), player.N() + (double)player.X(), player.h());
+        RotationAngles angles = RotationVectorMath.H(eyePosition, targetPoint, player.J(), false);
+        player.H(angles.getYaw());
+        player.z(angles.getYaw());
+        player.C(angles.getPitch());
+        if (player.sendQueue().isNotNull()) {
+            player.sendQueue().addToSendQueue(C06PacketPlayerPositionLook.create(
+                    player.z(), player.N(), player.h(),
+                    angles.getYaw(), angles.getPitch(), player.b$src$Z$fqlxe4()));
+        }
+    }
+
+    private void finishPacketSequence() {
+        this.restorePrevSlot();
+        this.releaseRotation();
+        this.resetState();
+        this.resetPacketState();
+        if (this.onPlaceMode.isSelected()) {
+            this.state = AnchorMacroState.IDLE;
+            this.packetPhase = PacketPhase.IDLE;
+        } else {
+            this.setEnabled(false, true);
+        }
     }
 
     private AnchorObstructionPlacementCandidate findShieldCandidate(EntityPlayerSP player) {

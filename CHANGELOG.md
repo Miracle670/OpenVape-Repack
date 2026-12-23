@@ -1,17 +1,8 @@
 # 更新日志
 
-## v4.21.68 (2026-12-20)
+## v4.21.69 (2026-12-23)
 
-**新增：HitSwap「Spear」长矛秒切与 BackTrack「Chance」触发概率滑块**
-
-### 新增
-
-- **HitSwap → Spear**（默认关闭，仅 1.21.11 及以上显示）：5 格内有任意生物（玩家、铁傀儡、怪物、动物等）
-  且快捷栏有任意长矛（木/石/铜/铁/金/钻石/下界合金等）时，攻击会先秒切长矛再切回，
-  利用原版长矛 4.5 格攻击距离；5 格仅作检测容错。
-- **SilentAura / Triggerbot 联动 Spear**（仅 1.21.11+）：HitSwap 已启用且打开 Spear、快捷栏有长矛时，
-  SilentAura 的目标选取/尝试攻击范围与 Triggerbot 的准星悬停判定距离至少提升到 4.5 格，其余攻击逻辑不变。
-- **BackTrack → Chance**（0–100%，默认 100）：按概率决定是否延迟本次回溯快照，100% 与原先行为一致。
+**新增：BlockHit Predict2（Expo）与低版本限定；AutoAnchor Legit / Packet 模式**
 
 ### BlockHit 模式扩展（2026-12-22）
 
@@ -26,10 +17,40 @@
 - **BlockHit 仅在 1.8.9 及更低版本（1.7.10 / 1.8.9 等）显示**：高版本已移除剑格挡，模块不再注册；
   `LeftClicker` 与 `ItemMacroAction` 中对 `BlockHit` 判空，避免高版本空指针。
 
+### AutoAnchor 模式拆分（2026-12-23）
+
+- **AutoAnchor 新增 `Action mode`**：`Legit`（默认，保持原有真实转向 / 按键 / 切槽行为，介绍：
+  `A safe mode,can let you bypass anticheat.`）与 `Packet`（介绍：
+  `Blatant:this mode isn't safe,it can cause you to get banned！`，其中 `Blatant` 为红色）。
+- **Packet 模式**：不再依赖准星、射线、模拟右键与 Aim 速度，直接构造命中结果并强制发包：
+  每次动作前强制同步槽位（`HeldItemSlot` + `SetCarriedItem`）、把玩家朝向转向命中点并发送位置旋转包，
+  再通过客户端交互控制器发送 `UseItemOn`（自动携带正确 sequence 与预测），最后按 `Swing packet` 发送挥手包；
+  状态机按「发包 → 等待客户端世界确认（超时重试）→ 下一步」推进，支持 Safe anchor、Double anchor、
+  爆炸物白名单与 On bind / On place。
+- **Packet 模式可调项**：`Packet timeout`（默认 10 ticks，确认等待）、`Packet attempts`（默认 4 次，单步最大发包次数）、
+  `Swing packet`（默认开启，每次动作后发挥手包）；`Aim assist`、`Silent aim`、`Aim speed` 仅在 Legit 模式显示。
+- **修复 Legit 模式扩展面放置**：`computeBaseAimPoint` 改为瞄准支撑块被点击面的中心
+  （原先固定瞄准顶面中心，点击侧面时会放到错误位置）。
+- 映射层补充 `BlockHitResult` 构造（`Vec3, Direction, BlockPos, boolean`）与 `BlockRayTraceResult.create` 包装。
+
 ### 调整
 
-- **版本号统一为 4.21.68**：`build.gradle` 的 `version` 升级后，产物名（`Vape-v4.21.68.exe`）、
-  Release 标签（`v4.21.68`）随之变化；原生 DLL 仍为 `Vape-v4.21Native.dll`（跟 4.21 产品线，不跟补丁号）。
+- **版本号统一为 4.21.69**：`build.gradle` 的 `version` 升级后，产物名（`Vape-v4.21.69.exe`）、
+  Release 标签（`v4.21.69`）随之变化；原生 DLL 仍为 `Vape-v4.21Native.dll`、服务端 jar 仍为 `Vape-v4-Service.jar`。
+
+## v4.21.68 (2026-12-20)
+
+**新增：HitSwap「Spear」长矛秒切与 BackTrack「Chance」触发概率滑块**
+
+### 新增
+
+- **HitSwap → Spear**（默认关闭，仅 1.21.11 及以上显示）：5 格内有任意生物（玩家、铁傀儡、怪物、动物等）
+  且快捷栏有任意长矛（木/石/铜/铁/金/钻石/下界合金等）时，攻击会先秒切长矛再切回，
+  利用原版长矛 4.5 格攻击距离；5 格仅作检测容错。
+- **SilentAura / Triggerbot 联动 Spear**（仅 1.21.11+）：HitSwap 已启用且打开 Spear、快捷栏有长矛时，
+  SilentAura 的目标选取/尝试攻击范围与 Triggerbot 的准星悬停判定距离至少提升到 4.5 格，其余攻击逻辑不变。
+- **BackTrack → Chance**（0–100%，默认 100）：按概率决定是否延迟本次回溯快照，100% 与原先行为一致。
+
 - **独立服务端 jar 跟随客户端主版本号命名**：由 `Vape-v<完整版本>-Service.jar` 改为 `Vape-v4-Service.jar`
   （`service/build.gradle` 取 `version` 首段，`release.yml` 同步生成），与客户端主版本线一致，不再拼补丁号。
 

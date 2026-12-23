@@ -6,10 +6,12 @@ import gg.vape.mapping.MappingField;
 import gg.vape.mapping.MappingMethod;
 import gg.vape.ui.click.component.GuiComponent;
 import gg.vape.wrapper.Wrapper;
+import gg.vape.wrapper.impl.ForgeVersion;
 
 public class MBlockRayTraceResult
 extends Mapping {
     private MappingMethod createMissMethod;
+    private MappingMethod constructor;
     private static int controlFlowState;
     private MappingField insideField;
 
@@ -30,6 +32,10 @@ extends Mapping {
         return this.createMissMethod.invokeObject(null, hitLocation, direction, blockPos);
     }
 
+    public Object create(Object hitLocation, Object direction, Object blockPos, boolean inside) {
+        return this.constructor.newInstance(hitLocation, direction, blockPos, Boolean.valueOf(inside));
+    }
+
     public static int getBlockRayTraceControlFlowState() {
         return controlFlowState;
     }
@@ -46,6 +52,10 @@ extends Mapping {
         String methodName = "func_216352_a";
         MBlockRayTraceResult mappings = this;
         this.createMissMethod = mappings.registerStaticMethod(methodName, remap, returnType, parameterTypes);
+        if (ForgeVersion.MC_1_16_5.d()) {
+            this.constructor = this.Y("<init>", false, Void.TYPE,
+                    new Class[]{MappedClasses.qP, MappedClasses.us, MappedClasses.lf, Boolean.TYPE});
+        }
         if (MBlockRayTraceResult.getInitializationBranch() != 0) {
             Class<Boolean> fieldType = Boolean.TYPE;
             String fieldName = "inside";

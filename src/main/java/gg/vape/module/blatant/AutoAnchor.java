@@ -7,6 +7,7 @@ import gg.vape.event.impl.EventPostRenderWorldPass;
 import gg.vape.event.impl.EventPreRenderWorldPass;
 import gg.vape.event.impl.EventPreTick;
 import gg.vape.event.impl.EventRightClickMouse;
+import gg.vape.event.impl.EventSetSprinting;
 import gg.vape.module.Category;
 import gg.vape.module.Mod;
 import gg.vape.module.blatant.autoanchor.AnchorBlockHitTarget;
@@ -98,6 +99,9 @@ extends Mod {
     private final BooleanValue packetSwing;
     private final BooleanValue packetSilentAim;
     private final NumberValue packetSmooth;
+    private final BooleanValue moveFix;
+    private boolean moveFixActive;
+    private boolean moveFixWasSprinting;
     private boolean packetViewActive;
     private boolean packetViewSilent;
     private float packetYaw;
@@ -220,6 +224,8 @@ extends Mod {
                 "Rotates only the packets sent to the server, your camera stays where you look");
         this.packetSmooth = NumberValue.create(this, "Smooth", "#", "%", 0.0, 20.0, 100.0, 1.0,
                 "Smoothness of the forced packet rotation\n0% = instant turn, higher = slower and smoother");
+        this.moveFix = BooleanValue.create(this, "Move-fix", false,
+                "Temporarily disables sprinting while AutoAnchor is running\nRestores sprinting after the sequence finishes");
         this.doubleAnchor = BooleanValue.create(this, "Double anchor", false, "Places a second anchor on detonation, then charges it\nWill require lower delay to work reliably");
         this.safeAnchor = BooleanValue.create(this, "Safe anchor", false, "Places a glowstone block between you and the anchor before charging\nto reduce explosion damage by providing block cover");
         this.explosionItemWhitelist = BooleanValue.create(this, "Explosion item whitelist", false, "Swaps to the first whitelisted hotbar item before exploding\ninstead of swapping back to the anchor");
@@ -231,7 +237,7 @@ extends Mod {
         this.timer = new TimerUtil();
         this.state = AnchorMacroState.FINDING_ITEMS;
         this.addValue(this.mode, this.actionMode, this.packetTimeout, this.packetRetries, this.packetSwing,
-                this.packetSilentAim, this.packetSmooth,
+                this.packetSilentAim, this.packetSmooth, this.moveFix,
                 this.doubleAnchor, this.safeAnchor, this.explosionItemWhitelist, this.explosionItem,
                 this.aimAssist, this.silentAim, this.aimSpeed, this.delay);
         this.explosionItemWhitelist.addDependentValues(this.explosionItem);
@@ -274,6 +280,7 @@ extends Mod {
     }
 
     private void finishSequence() {
+        this.stopMoveFix(Minecraft.thePlayer());
         this.releaseRotation();
         this.restorePrevSlot();
         if (this.onPlaceMode.isSelected()) {
@@ -356,6 +363,53 @@ extends Mod {
             this.state = AnchorMacroState.IDLE;
         } else if (this.isPacketAction()) {
             this.packetPhase = PacketPhase.FIND_ITEMS;
+        }
+    }
+
+    private boolean isMacroRunning() {
+        return this.isPacketAction() ? this.packetPhase != PacketPhase.IDLE : this.state != AnchorMacroState.IDLE;
+    }
+
+    private void updateMoveFix(EntityPlayerSP player) {
+        boolean shouldSuppress = this.moveFix.getEffectiveValue().booleanValue() && this.isMacroRunning();
+        if (shouldSuppress) {
+            if (!this.moveFixActive) {
+                this.moveFixActive = true;
+                this.moveFixWasSprinting = player.B$src$Z$f90iek();
+            }
+            if (player.B$src$Z$f90iek()) {
+                player.R(false);
+            }
+            return;
+        }
+        if (this.moveFixActive) {
+            this.stopMoveFix(player);
+        }
+    }
+
+    private void stopMoveFix(EntityPlayerSP player) {
+        if (!this.moveFixActive) {
+            return;
+        }
+        this.moveFixActive = false;
+        if (this.moveFixWasSprinting && player != null && !player.isNull() && !player.B$src$Z$f90iek()) {
+            player.R(true);
+        }
+        this.moveFixWasSprinting = false;
+    }
+
+    @EventHandler
+    public void onSetSprinting(EventSetSprinting eventSetSprinting) {
+        if (!this.moveFixActive || !this.moveFix.getEffectiveValue().booleanValue()
+                || !eventSetSprinting.isNewStateSprinting()) {
+            return;
+        }
+        EntityPlayerSP player = Minecraft.thePlayer();
+        if (player.isNull() || eventSetSprinting.getEntity().isNull()) {
+            return;
+        }
+        if (eventSetSprinting.getEntity().S() == player.S()) {
+            eventSetSprinting.setCancelled(true);
         }
     }
 
@@ -450,6 +504,7 @@ extends Mod {
 
     @Override
     public void onDisable() {
+        this.stopMoveFix(Minecraft.thePlayer());
         this.restorePacketView(Minecraft.thePlayer());
         this.releaseRotation();
         this.restorePrevSlot();
@@ -660,6 +715,7 @@ extends Mod {
         if (inventory.isNull()) {
             return;
         }
+        this.updateMoveFix(player);
         if (this.isPacketAction()) {
             this.tickPacketMode(player, inventory);
             return;
@@ -932,6 +988,8 @@ extends Mod {
         this.shieldChargeRetries = 0;
         this.shieldStarted = false;
         this.shieldStep = 0;
+        this.moveFixActive = false;
+        this.moveFixWasSprinting = false;
     }
 
     private boolean isPacketAction() {
@@ -1376,6 +1434,7 @@ extends Mod {
     }
 
     private void finishPacketSequence() {
+        this.stopMoveFix(Minecraft.thePlayer());
         this.restorePacketView(Minecraft.thePlayer());
         this.restorePrevSlot();
         this.releaseRotation();

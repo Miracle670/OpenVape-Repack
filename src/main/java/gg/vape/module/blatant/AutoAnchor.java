@@ -241,6 +241,9 @@ extends Mod {
         if (support.isNull() || BlockUtil.u(support)) {
             return false;
         }
+        if (this.anchorPos != null && !this.anchorPos.isNull() && supportPos.equals(this.anchorPos)) {
+            return false;
+        }
         Block target = world.getBlockByPos(targetPos.getX(), targetPos.getY(), targetPos.getZ());
         if (target.isNull() || !BlockUtil.u(target)) {
             return false;
@@ -1772,6 +1775,11 @@ extends Mod {
             int supportZ = candidateBlock.G() + offsets[index][2];
             Block block = world.getBlockByPos(supportX, supportY, supportZ);
             if (!block.isNotNull() || !BlockUtil.b(block) || BlockUtil.u(block)) continue;
+            if (this.anchorPos != null && !this.anchorPos.isNull()
+                    && supportX == this.anchorPos.getX() && supportY == this.anchorPos.getY()
+                    && supportZ == this.anchorPos.getZ()) continue;
+            String supportName = block.U();
+            if (supportName != null && supportName.toLowerCase().contains("respawn_anchor")) continue;
             supportBlock[0] = new BlockData(supportX, supportY, supportZ);
             supportFacing[0] = facings[index];
             return true;

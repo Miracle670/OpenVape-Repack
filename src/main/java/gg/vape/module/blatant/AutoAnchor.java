@@ -165,9 +165,7 @@ extends Mod {
     private final LimitValue explosionItem;
     private long actionDelay;
     private static final int MAX_DETONATE_RETRIES;
-    private static final double PACKET_PLACE_SEARCH_RADIUS = 3.0;
     private static final double PACKET_PLACE_MIN_DISTANCE = 2.0;
-    private static final float PACKET_PLACE_SEARCH_FOV = 90.0f;
 
     private float computeVisibilityRatio(Vec3 viewOrigin, BlockData obstruction,
                                          EntityPlayerSP player) {
@@ -507,16 +505,16 @@ extends Mod {
                 {"up", "down"}, {"north", "south"}, {"south", "north"},
                 {"east", "west"}, {"west", "east"}, {"down", "up"}
         };
+        int scanRange = (int)Math.ceil(reach);
         AxisAlignedBB playerBounds = player.R$src$Lgg_vape_wrapper_impl_AxisAlignedBB_$r19dfl();
         AnchorBlockHitTarget bestTarget = null;
         double bestScore = Double.MAX_VALUE;
-        for (int dx = -3; dx <= 3; ++dx) {
-            for (int dz = -3; dz <= 3; ++dz) {
-                if (dx * dx + dz * dz > (int)(PACKET_PLACE_SEARCH_RADIUS * PACKET_PLACE_SEARCH_RADIUS)
-                        || dx == 0 && dz == 0) {
+        for (int dx = -scanRange; dx <= scanRange; ++dx) {
+            for (int dz = -scanRange; dz <= scanRange; ++dz) {
+                if (dx == 0 && dz == 0 || (double)(dx * dx + dz * dz) > (reach + 1.0) * (reach + 1.0)) {
                     continue;
                 }
-                for (int dy = -1; dy <= 2; ++dy) {
+                for (int dy = -scanRange; dy <= scanRange; ++dy) {
                     int targetX = baseX + dx;
                     int targetY = baseY + dy;
                     int targetZ = baseZ + dz;
@@ -525,10 +523,11 @@ extends Mod {
                         continue;
                     }
                     double ddx = (double)targetX + 0.5 - player.z();
+                    double ddy = (double)targetY + 0.5 - player.N();
                     double ddz = (double)targetZ + 0.5 - player.h();
+                    double targetDistance = Math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz);
                     double horizontalDistance = Math.sqrt(ddx * ddx + ddz * ddz);
-                    if (horizontalDistance > PACKET_PLACE_SEARCH_RADIUS
-                            || horizontalDistance < PACKET_PLACE_MIN_DISTANCE) {
+                    if (targetDistance > reach + 0.5 || horizontalDistance < PACKET_PLACE_MIN_DISTANCE) {
                         continue;
                     }
                     AxisAlignedBB targetBounds = AxisAlignedBB.create(
@@ -549,9 +548,6 @@ extends Mod {
                         }
                         RotationAngles angles = RotationVectorMath.H(eyePosition, clickPoint, currentYaw, false);
                         float yawDiff = Math.abs(MathUtil.wrapAngleTo180(angles.getYaw() - currentYaw));
-                        if (yawDiff > PACKET_PLACE_SEARCH_FOV * 0.5f) {
-                            continue;
-                        }
                         if (!this.isBlockPlacementValid(player, supportPos, facing, targetPos)) {
                             continue;
                         }
@@ -573,8 +569,7 @@ extends Mod {
                                 || hitPos.getZ() != supportPos.getZ()) {
                             continue;
                         }
-                        double score = (PACKET_PLACE_SEARCH_RADIUS - horizontalDistance)
-                                + (double)yawDiff * 0.02;
+                        double score = (reach - targetDistance) + (double)yawDiff * 0.05;
                         if (!"up".equals(facePair[0])) {
                             score += 0.8;
                         }
@@ -1842,6 +1837,9 @@ extends Mod {
             BlockData[] supportBlock = new BlockData[1];
             if (!this.findAdjacentSupport(world, candidateBlock, supportFacing, supportBlock)
                     || this.isAnchorFullyVisible(eyePosition, candidateBlock)) continue;
+            if (!this.isBlockPlacementValid(player, BlockPos.d(supportBlock[0]), supportFacing[0], candidateBlock)) {
+                continue;
+            }
             Vec3 visibleAimPoint = this.findBestAnchorFace(player, candidateBlock);
             if (visibleAimPoint == null) continue;
             float visibilityRatio = this.computeVisibilityRatio(visibleAimPoint, candidateBlock, player);

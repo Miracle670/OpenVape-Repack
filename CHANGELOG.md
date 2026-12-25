@@ -27,10 +27,20 @@
   再通过客户端交互控制器发送 `UseItemOn`（自动携带正确 sequence 与预测），最后按 `Swing packet` 发送挥手包；
   状态机按「发包 → 等待客户端世界确认（超时重试）→ 下一步」推进，支持 Safe anchor、Double anchor、
   爆炸物白名单与 On bind / On place。
-- **Packet 模式可调项**：`Packet timeout`（默认 10 ticks，确认等待）、`Packet attempts`（默认 4 次，单步最大发包次数）、
-  `Swing packet`（默认开启，每次动作后发挥手包）、`Silent aim`（默认开启，只旋转发包朝向、客户端镜头不变，
-  并在第三人称渲染时为模型套用仅渲染转头动画）、`Smooth`（0–100%，默认 20%；0 为瞬间转向，越高转向越慢越平滑，
-  平滑期间逐 tick 发送旋转包对齐后再交互）；`Aim assist`、`Silent aim`（Legit）、`Aim speed` 仅在 Legit 模式显示。
+- **Packet 模式可调项**：`Packet timeout`（默认 15 ticks，确认等待，重试时附加 ±20% 随机抖动）、
+  `Packet attempts`（默认 2 次，单步最大发包次数）、`Swing packet`（默认开启，每次动作后发挥手包）、
+  `Silent aim`（默认开启，只旋转发包朝向、客户端镜头不变，并在第三人称渲染时为模型套用仅渲染转头动画）、
+  `Smooth`（0–100%，默认 35%；0 为瞬间转向，越高转向越慢越平滑；按 `2 + (100 - Smooth) × 0.25` 度限制每 tick 最大转角，
+  旋转包附加轻微随机抖动，对齐后再交互）；`Aim assist`、`Silent aim`（Legit）、`Aim speed` 仅在 Legit 模式显示。
+  共享 `Delay` 默认调整为 80–150ms。
+- **Packet 模式发包拟人化与收尾**：每个动作的命中点在当前点击面内随机偏移（锁定后复用），
+  不再固定面中心；仅当槽位不同时才发切槽包；Double anchor 至少间隔 100ms；
+  Silent aim 下序列结束不再立即把朝向瞬移复位，而是按 Smooth 平滑转回原视角（渲染转头同步平滑返回）。
+- **流程智能中断**：新增放置合法性校验（支撑块有效、目标格可替换、不与玩家或其它实体碰撞、
+  在交互距离内），Looking at 脚下的无效放锚会直接中止，不再持续转向或发包；
+  放置/掩体失败、锚消失、萤石不足时立即结束序列；Packet 模式另加基于超时/重试配置的总时长上限兜底。
+- **新增 `Move-fix` 开关**（默认关闭，Legit / Packet 通用）：开启后在 AutoAnchor 运行流程期间
+  临时禁用疾跑（拦截 `setSprinting(true)` 并关闭当前疾跑），序列结束或模块关闭时恢复原来的疾跑状态。
 - **修复 Legit 模式扩展面放置**：`computeBaseAimPoint` 改为瞄准支撑块被点击面的中心
   （原先固定瞄准顶面中心，点击侧面时会放到错误位置）。
 - 映射层补充 `BlockHitResult` 构造（`Vec3, Direction, BlockPos, boolean`）与 `BlockRayTraceResult.create` 包装。

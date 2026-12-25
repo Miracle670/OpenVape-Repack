@@ -41,6 +41,10 @@
   放置/掩体失败、锚消失、萤石不足时立即结束序列；Packet 模式另加基于超时/重试配置的总时长上限兜底。
 - **新增 `Move-fix` 开关**（默认关闭，Legit / Packet 通用）：开启后在 AutoAnchor 运行流程期间
   临时禁用疾跑（拦截 `setSprinting(true)` 并关闭当前疾跑），序列结束或模块关闭时恢复原来的疾跑状态。
+- **Packet 模式自动选点放锚**（Legit 不变）：On bind 触发后不再要求准星对准方块，
+  而是在当前朝向 ±45°（总 FOV 90°）水平扇区、半径 3 格范围内自动搜索合法放置位置
+  （目标格可替换、支撑块有效、无实体碰撞、有视线且距离足够），优先地面、就近选择；
+  放好后照常自动充能引爆。
 - **修复 Legit 模式扩展面放置**：`computeBaseAimPoint` 改为瞄准支撑块被点击面的中心
   （原先固定瞄准顶面中心，点击侧面时会放到错误位置）。
 - 映射层补充 `BlockHitResult` 构造（`Vec3, Direction, BlockPos, boolean`）与 `BlockRayTraceResult.create` 包装。

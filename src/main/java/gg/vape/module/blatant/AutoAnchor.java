@@ -165,6 +165,8 @@ extends Mod {
     private final LimitValue explosionItem;
     private long actionDelay;
     private static final int MAX_DETONATE_RETRIES;
+    private static final double PACKET_PLACE_SEARCH_RADIUS = 3.0;
+    private static final float PACKET_PLACE_SEARCH_FOV = 90.0f;
 
     private float computeVisibilityRatio(Vec3 viewOrigin, BlockData obstruction,
                                          EntityPlayerSP player) {
@@ -487,6 +489,101 @@ extends Mod {
 
     private boolean isRotationDone() {
         return this.rotationController == null || this.rotationController.isComplete();
+    }
+
+    private AnchorBlockHitTarget findAnchorPlacementNearby(EntityPlayerSP player) {
+        World world = player.getWorld();
+        if (world.isNull()) {
+            return null;
+        }
+        Vec3 eyePosition = Vec3.create(player.z(), player.N() + (double)player.X(), player.h());
+        int baseX = (int)Math.floor(player.z());
+        int baseY = (int)Math.floor(player.N());
+        int baseZ = (int)Math.floor(player.h());
+        double reach = (double)Minecraft.playerController().N();
+        float currentYaw = this.packetViewActive ? this.packetYaw : player.J();
+        String[][] facePairs = new String[][]{
+                {"up", "down"}, {"north", "south"}, {"south", "north"},
+                {"east", "west"}, {"west", "east"}, {"down", "up"}
+        };
+        AxisAlignedBB playerBounds = player.R$src$Lgg_vape_wrapper_impl_AxisAlignedBB_$r19dfl();
+        AnchorBlockHitTarget bestTarget = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int dx = -3; dx <= 3; ++dx) {
+            for (int dz = -3; dz <= 3; ++dz) {
+                if (dx * dx + dz * dz > (int)(PACKET_PLACE_SEARCH_RADIUS * PACKET_PLACE_SEARCH_RADIUS)
+                        || dx == 0 && dz == 0) {
+                    continue;
+                }
+                for (int dy = -1; dy <= 2; ++dy) {
+                    int targetX = baseX + dx;
+                    int targetY = baseY + dy;
+                    int targetZ = baseZ + dz;
+                    Block targetBlock = world.getBlockByPos(targetX, targetY, targetZ);
+                    if (targetBlock.isNull() || !BlockUtil.u(targetBlock)) {
+                        continue;
+                    }
+                    double ddx = (double)targetX + 0.5 - player.z();
+                    double ddz = (double)targetZ + 0.5 - player.h();
+                    double horizontalDistance = Math.sqrt(ddx * ddx + ddz * ddz);
+                    if (horizontalDistance > PACKET_PLACE_SEARCH_RADIUS) {
+                        continue;
+                    }
+                    AxisAlignedBB targetBounds = AxisAlignedBB.create(
+                            targetX, targetY, targetZ,
+                            (double)targetX + 1.0, (double)targetY + 1.0, (double)targetZ + 1.0);
+                    if (playerBounds != null && playerBounds.isNotNull() && targetBounds.intersects(playerBounds)) {
+                        continue;
+                    }
+                    BlockPos targetPos = BlockPos.create(targetX, targetY, targetZ);
+                    for (String[] facePair : facePairs) {
+                        EnumFacing facing = EnumFacing.g(facePair[0]);
+                        EnumFacing opposite = EnumFacing.g(facePair[1]);
+                        BlockPos supportPos = targetPos.offset(opposite);
+                        Vec3 clickPoint = this.faceCenter(supportPos, facing);
+                        double distance = eyePosition.distanceTo(clickPoint);
+                        if (distance > reach - 0.05 || distance <= 1.0E-4) {
+                            continue;
+                        }
+                        RotationAngles angles = RotationVectorMath.H(eyePosition, clickPoint, currentYaw, false);
+                        float yawDiff = Math.abs(MathUtil.wrapAngleTo180(angles.getYaw() - currentYaw));
+                        if (yawDiff > PACKET_PLACE_SEARCH_FOV * 0.5f) {
+                            continue;
+                        }
+                        if (!this.isBlockPlacementValid(player, supportPos, facing, targetPos)) {
+                            continue;
+                        }
+                        Vec3 direction = clickPoint.q(eyePosition);
+                        double reachScale = reach / distance;
+                        Vec3 reachPoint = eyePosition.addVector(
+                                direction.getX() * reachScale,
+                                direction.getY() * reachScale,
+                                direction.getZ() * reachScale);
+                        RayTraceResult rayTraceResult = RayTraceUtil.b(
+                                eyePosition, reachPoint, world, player, false, false, false, null);
+                        if (rayTraceResult == null || rayTraceResult.isNull() || !rayTraceResult.isBlockHit()) {
+                            continue;
+                        }
+                        BlockPos hitPos = rayTraceResult.getBlockPos();
+                        if (hitPos == null || hitPos.isNull()
+                                || hitPos.getX() != supportPos.getX()
+                                || hitPos.getY() != supportPos.getY()
+                                || hitPos.getZ() != supportPos.getZ()) {
+                            continue;
+                        }
+                        double score = horizontalDistance + (double)yawDiff * 0.01;
+                        if (!"up".equals(facePair[0])) {
+                            score += 0.8;
+                        }
+                        if (score < bestScore) {
+                            bestScore = score;
+                            bestTarget = new AnchorBlockHitTarget(supportPos, facing);
+                        }
+                    }
+                }
+            }
+        }
+        return bestTarget;
     }
 
     private AnchorBlockHitTarget findAnchorBlockHit() {
@@ -1300,7 +1397,7 @@ extends Mod {
         }
         this.prevSlot = inventory.v();
         this.explosionSlot = -1;
-        AnchorBlockHitTarget hitTarget = this.findAnchorBlockHit();
+        AnchorBlockHitTarget hitTarget = this.findAnchorPlacementNearby(player);
         if (hitTarget == null) {
             if (++this.packetAttempts > 20) {
                 this.finishPacketSequence();

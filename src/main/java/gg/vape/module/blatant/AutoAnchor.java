@@ -1837,7 +1837,8 @@ extends Mod {
             BlockData[] supportBlock = new BlockData[1];
             if (!this.findAdjacentSupport(world, candidateBlock, supportFacing, supportBlock)
                     || this.isAnchorFullyVisible(eyePosition, candidateBlock)) continue;
-            if (!this.isBlockPlacementValid(player, BlockPos.d(supportBlock[0]), supportFacing[0], candidateBlock)) {
+            if (!this.isBlockPlacementValid(player, BlockPos.d(supportBlock[0]), supportFacing[0],
+                    BlockPos.d(candidateBlock))) {
                 continue;
             }
             Vec3 visibleAimPoint = this.findBestAnchorFace(player, candidateBlock);

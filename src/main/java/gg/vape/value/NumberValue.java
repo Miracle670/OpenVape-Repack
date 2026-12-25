@@ -15,6 +15,16 @@ extends Value<Double, NumberValue> {
     private double increment = 0.01;
     private final String formatPattern;
     private final double minimum;
+    private String displayName;
+
+    public String getDisplayName() {
+        return this.displayName != null ? this.displayName : this.getName();
+    }
+
+    public NumberValue setDisplayName(String displayName) {
+        this.displayName = displayName;
+        return this;
+    }
     private final double maximum;
     private final DecimalFormat inputFormat;
     private double absoluteClampLimit = 999999.0;

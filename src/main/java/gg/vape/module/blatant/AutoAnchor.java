@@ -100,6 +100,7 @@ extends Mod {
     private final BooleanValue packetSwing;
     private final BooleanValue packetSilentAim;
     private final NumberValue packetSmooth;
+    private final NumberValue packetAimSpeed;
     private final BooleanValue moveFix;
     private boolean moveFixActive;
     private boolean moveFixWasSprinting;
@@ -295,7 +296,9 @@ extends Mod {
         this.packetSilentAim = BooleanValue.createFull(this, "packet-silent-aim", "Silent aim", true,
                 "Rotates only the packets sent to the server, your camera stays where you look");
         this.packetSmooth = NumberValue.create(this, "Smooth", "#", "%", 0.0, 35.0, 100.0, 1.0,
-                "Smoothness of the forced packet rotation\n0% = instant turn, higher = slower and smoother");
+                "Smoothness of the forced packet rotation\n0% = instant turn, higher = smoother deceleration");
+        this.packetAimSpeed = NumberValue.create(this, "packet-aim-speed", "#.#", "", 1.0, 12.0, 15.0, 0.1,
+                "Speed of the forced packet rotation, higher = faster turns").setDisplayName("Aim speed");
         this.moveFix = BooleanValue.create(this, "Move-fix", false,
                 "Temporarily disables sprinting while AutoAnchor is running\nRestores sprinting after the sequence finishes");
         this.doubleAnchor = BooleanValue.create(this, "Double anchor", false, "Places a second anchor on detonation, then charges it\nWill require lower delay to work reliably");
@@ -309,14 +312,14 @@ extends Mod {
         this.timer = new TimerUtil();
         this.state = AnchorMacroState.FINDING_ITEMS;
         this.addValue(this.mode, this.actionMode, this.packetTimeout, this.packetRetries, this.packetSwing,
-                this.packetSilentAim, this.packetSmooth, this.moveFix,
+                this.packetSilentAim, this.packetSmooth, this.packetAimSpeed, this.moveFix,
                 this.doubleAnchor, this.safeAnchor, this.explosionItemWhitelist, this.explosionItem,
                 this.aimAssist, this.silentAim, this.aimSpeed, this.delay);
         this.explosionItemWhitelist.addDependentValues(this.explosionItem);
         this.aimAssist.addDependentValues(this.silentAim, this.aimSpeed);
         this.actionMode.addModeDependentValues(this.legitAction, this.aimAssist, this.silentAim, this.aimSpeed);
         this.actionMode.addModeDependentValues(this.packetAction, this.packetTimeout, this.packetRetries,
-                this.packetSwing, this.packetSilentAim, this.packetSmooth);
+                this.packetSwing, this.packetSilentAim, this.packetSmooth, this.packetAimSpeed);
         this.rotationClaim.setPriority(this, 8);
     }
 
@@ -1479,7 +1482,8 @@ extends Mod {
         if (smoothPercent <= 0.5) {
             return 180.0f;
         }
-        return (float)(2.0 + (100.0 - smoothPercent) * 0.25);
+        double speed = (Double)this.packetAimSpeed.getValue();
+        return (float)(2.0 + speed * 2.0);
     }
 
     private boolean stepPacketRotation(EntityPlayerSP player, Vec3 targetPoint) {
@@ -1507,7 +1511,7 @@ extends Mod {
             pitch = targetPitch;
             aligned = true;
         } else {
-            float alpha = (float)(1.0 - 0.85 * Math.min(1.0, smoothPercent / 100.0));
+            float alpha = (float)(1.0 - 0.6 * Math.min(1.0, smoothPercent / 100.0));
             float maxStep = this.maxPacketTurnStep();
             float yawDelta = MathUtil.wrapAngleTo180(targetYaw - this.packetYaw);
             float pitchDelta = targetPitch - this.packetPitch;
@@ -1558,7 +1562,7 @@ extends Mod {
         float targetPitch = player.V();
         double smoothPercent = (Double)this.packetSmooth.getValue();
         float alpha = smoothPercent <= 0.5 ? 1.0f
-                : (float)(1.0 - 0.85 * Math.min(1.0, smoothPercent / 100.0));
+                : (float)(1.0 - 0.6 * Math.min(1.0, smoothPercent / 100.0));
         float maxStep = this.maxPacketTurnStep();
         float yawDelta = MathUtil.wrapAngleTo180(targetYaw - this.packetYaw);
         float pitchDelta = targetPitch - this.packetPitch;

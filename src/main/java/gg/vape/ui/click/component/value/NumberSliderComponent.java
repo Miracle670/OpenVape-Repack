@@ -200,7 +200,7 @@ extends SliderComponentBase {
     }
 
     public NumberSliderComponent(NumberValue numberValue) {
-        this(numberValue.getName(), numberValue.getMinimum(), numberValue.getMaximum(), numberValue.getIncrement());
+        this(numberValue.getDisplayName(), numberValue.getMinimum(), numberValue.getMaximum(), numberValue.getIncrement());
         this.unitSuffix = numberValue.getUnitSuffix();
         this.numberValue = numberValue;
         if (numberValue.getDescription() != null) {

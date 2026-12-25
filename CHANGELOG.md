@@ -31,8 +31,9 @@
   `Packet attempts`（默认 2 次，单步最大发包次数）、`Swing packet`（默认开启，每次动作后发挥手包）、
   `Silent aim`（默认开启，只旋转发包朝向、客户端镜头不变；开启全局设置 `3rd person aim view` 时
   第三人称渲染中才显示模型转头，默认跟随该设置关闭）、
-  `Smooth`（0–100%，默认 35%；0 为瞬间转向，越高转向越慢越平滑；按 `2 + (100 - Smooth) × 0.25` 度限制每 tick 最大转角，
-  旋转包附加轻微随机抖动，对齐后再交互）；`Aim assist`、`Silent aim`（Legit）、`Aim speed` 仅在 Legit 模式显示。
+  `Smooth`（0–100%，默认 35%；0 为瞬间转向，越高减速越柔和）、
+  `Aim speed`（1–15，默认 12；每 tick 最大转头角度 `2 + Aim speed × 2` 度，越高转得越快）；
+  `Aim assist`、`Silent aim`（Legit）、`Aim speed`（Legit）仅在 Legit 模式显示。
   共享 `Delay` 默认调整为 80–150ms。
 - **Packet 模式发包拟人化与收尾**：每个动作的命中点在当前点击面内随机偏移（锁定后复用），
   不再固定面中心；仅当槽位不同时才发切槽包；Double anchor 至少间隔 100ms；

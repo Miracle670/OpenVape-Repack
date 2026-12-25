@@ -166,6 +166,7 @@ extends Mod {
     private long actionDelay;
     private static final int MAX_DETONATE_RETRIES;
     private static final double PACKET_PLACE_SEARCH_RADIUS = 3.0;
+    private static final double PACKET_PLACE_MIN_DISTANCE = 2.0;
     private static final float PACKET_PLACE_SEARCH_FOV = 90.0f;
 
     private float computeVisibilityRatio(Vec3 viewOrigin, BlockData obstruction,
@@ -526,7 +527,8 @@ extends Mod {
                     double ddx = (double)targetX + 0.5 - player.z();
                     double ddz = (double)targetZ + 0.5 - player.h();
                     double horizontalDistance = Math.sqrt(ddx * ddx + ddz * ddz);
-                    if (horizontalDistance > PACKET_PLACE_SEARCH_RADIUS) {
+                    if (horizontalDistance > PACKET_PLACE_SEARCH_RADIUS
+                            || horizontalDistance < PACKET_PLACE_MIN_DISTANCE) {
                         continue;
                     }
                     AxisAlignedBB targetBounds = AxisAlignedBB.create(
@@ -571,7 +573,8 @@ extends Mod {
                                 || hitPos.getZ() != supportPos.getZ()) {
                             continue;
                         }
-                        double score = horizontalDistance + (double)yawDiff * 0.01;
+                        double score = (PACKET_PLACE_SEARCH_RADIUS - horizontalDistance)
+                                + (double)yawDiff * 0.02;
                         if (!"up".equals(facePair[0])) {
                             score += 0.8;
                         }

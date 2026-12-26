@@ -1,32 +1,25 @@
 # 更新日志
 
-## v4.21.69 (2026-12-23)
+## v4.21.70 (2026-12-26)
 
-**新增：BlockHit Predict2（Expo）与低版本限定；AutoAnchor Legit / Packet 模式**
+**新增：AutoAnchor Legit / Packet 模式与优化；Scaffold GodBridge2**
 
-### BlockHit 模式扩展（2026-12-22）
+### Scaffold GodBridge2（仅 1.8.9 及以下）
 
-- **新增 BlockHit 模式 `Predict2`**（移植自 Expo `BlockHit` 的 PREDICT 模式，介绍：`A new blockhit mode from expo.`）：
-  收到自身受击状态包（S19，opcode 2）后按「受击无敌窗口 − 提前量 − 随机量」等待再举盾，
-  持续「格挡 tick + ping 补偿」后松开；可调项按 Vape 风格保留：
-  `Predict hurt resist ticks`、`Predict early ticks`、`Predict block ticks`、`Predict random early ticks`、
-  `Predict max ping comp ticks`、`Lag after block mode`（None / Post / Pre）、`Lag after block time`、
-  `Require left click`、`Require right click`、`Only AutoClicker`，以及 `Range`、`FOV` 与目标过滤开关
-  （`Players`、`Mobs`、`Animals`、`Bosses`、`Friends`、`Enemies`、`Teammates`、`Bots`）。
-- **模式下拉项支持单独描述**：`SubModuleValue` 实现 `DescribedOption`，模式下拉可显示各自的介绍文字。
-- **BlockHit 仅在 1.8.9 及更低版本（1.7.10 / 1.8.9 等）显示**：高版本已移除剑格挡，模块不再注册；
-  `LeftClicker` 与 `ItemMacroAction` 中对 `BlockHit` 判空，避免高版本空指针。
+- **Scaffold 低版本新增 `GodBridge2` 模式**（介绍：`The new scaffold mode from VapeV4.23.`）：
+  可调项与运作逻辑与现有 `GodBridge` 一致；直桥每前进 7~8 格（随机阈值）自动模拟原版跳跃键跳一下，
+  斜神桥不主动跳跃；计数期间玩家主动跳跃或离地后重新计数，落地后从头累计。
 
-### AutoAnchor 模式拆分（2026-12-23）
+### AutoAnchor 模式拆分
 
 - **AutoAnchor 新增 `Action mode`**：`Legit`（默认，保持原有真实转向 / 按键 / 切槽行为，介绍：
   `A safe mode,can let you bypass anticheat.`）与 `Packet`（介绍：
   `Blatant:this mode isn't safe,it can cause you to get banned！`，其中 `Blatant` 为红色）。
-- **Packet 模式**：不再依赖准星、射线、模拟右键与 Aim 速度，直接构造命中结果并强制发包：
-  每次动作前强制同步槽位（`HeldItemSlot` + `SetCarriedItem`）、把玩家朝向转向命中点并发送位置旋转包，
-  再通过客户端交互控制器发送 `UseItemOn`（自动携带正确 sequence 与预测），最后按 `Swing packet` 发送挥手包；
-  状态机按「发包 → 等待客户端世界确认（超时重试）→ 下一步」推进，支持 Safe anchor、Double anchor、
-  爆炸物白名单与 On bind / On place。
+- **Packet 模式**：不再依赖模拟右键与 Aim 速度，放锚位置与 Legit 一致（按玩家当前准星指向的方块），
+  后续直接构造命中结果并强制发包：每次动作前强制同步槽位（`HeldItemSlot` + `SetCarriedItem`）、
+  把玩家朝向转向命中点并发送位置旋转包，再通过客户端交互控制器发送 `UseItemOn`（自动携带正确 sequence 与预测），
+  最后按 `Swing packet` 发送挥手包；状态机按「发包 → 等待客户端世界确认（超时重试）→ 下一步」推进，
+  支持 Safe anchor、Double anchor、爆炸物白名单与 On bind / On place。
 - **Packet 模式可调项**：`Packet timeout`（默认 15 ticks，确认等待，重试时附加 ±20% 随机抖动）、
   `Packet attempts`（默认 2 次，单步最大发包次数）、`Swing packet`（默认开启，每次动作后发挥手包）、
   `Silent aim`（默认开启，只旋转发包朝向、客户端镜头不变；开启全局设置 `3rd person aim view` 时
@@ -51,6 +44,28 @@
 - **修复 Legit 模式扩展面放置**：`computeBaseAimPoint` 改为瞄准支撑块被点击面的中心
   （原先固定瞄准顶面中心，点击侧面时会放到错误位置）。
 - 映射层补充 `BlockHitResult` 构造（`Vec3, Direction, BlockPos, boolean`）与 `BlockRayTraceResult.create` 包装。
+
+### 调整
+
+- **版本号统一为 4.21.70**：`build.gradle` 的 `version` 升级后，产物名（`Vape-v4.21.70.exe`）、
+  Release 标签（`v4.21.70`）随之变化；原生 DLL 仍为 `Vape-v4.21Native.dll`、服务端 jar 仍为 `Vape-v4-Service.jar`。
+
+## v4.21.69 (2026-12-23)
+
+**新增：BlockHit Predict2（Expo）与低版本限定**
+
+### BlockHit 模式扩展（2026-12-22）
+
+- **新增 BlockHit 模式 `Predict2`**（移植自 Expo `BlockHit` 的 PREDICT 模式，介绍：`A new blockhit mode from expo.`）：
+  收到自身受击状态包（S19，opcode 2）后按「受击无敌窗口 − 提前量 − 随机量」等待再举盾，
+  持续「格挡 tick + ping 补偿」后松开；可调项按 Vape 风格保留：
+  `Predict hurt resist ticks`、`Predict early ticks`、`Predict block ticks`、`Predict random early ticks`、
+  `Predict max ping comp ticks`、`Lag after block mode`（None / Post / Pre）、`Lag after block time`、
+  `Require left click`、`Require right click`、`Only AutoClicker`，以及 `Range`、`FOV` 与目标过滤开关
+  （`Players`、`Mobs`、`Animals`、`Bosses`、`Friends`、`Enemies`、`Teammates`、`Bots`）。
+- **模式下拉项支持单独描述**：`SubModuleValue` 实现 `DescribedOption`，模式下拉可显示各自的介绍文字。
+- **BlockHit 仅在 1.8.9 及更低版本（1.7.10 / 1.8.9 等）显示**：高版本已移除剑格挡，模块不再注册；
+  `LeftClicker` 与 `ItemMacroAction` 中对 `BlockHit` 判空，避免高版本空指针。
 
 ### 调整
 

@@ -48,6 +48,7 @@ extends Mod {
     private static final long MODULE_ID = 5194648552353087966L;
     private final RotationControlClaim rotationClaim;
     private BlatantScaffoldMode godBridgeMode;
+    private BlatantScaffoldMode godBridge2Mode;
     private TellyBridgeScaffoldMode tellyBridgeMode;
     private final NumberValue pitchValue;
     protected final BooleanValue blockCountDisplay;
@@ -318,6 +319,7 @@ extends Mod {
     public Scaffold() {
         super("Scaffold", (int)MODULE_ID, Category.UTILITY, "Helps you make bridges/scaffold walk.");
         this.godBridgeMode = new BlatantScaffoldMode(this, "GodBridge");
+        this.godBridge2Mode = new BlatantScaffoldMode(this, "GodBridge2", true);
         this.tellyBridgeMode = new TellyBridgeScaffoldMode(this, "TellyBridge");
         this.blockCountDisplay = BooleanValue.create(this, "Block count", false, "Renders your block count on the center of your screen");
         this.pitchCheckToggle = BooleanValue.create(this, "Pitch check", false, "Scaffold will not activate unless you are aiming lower than this angle");
@@ -328,7 +330,25 @@ extends Mod {
         this.whitelistToggle = BooleanValue.create(this, "Whitelist", false, "Only activates scaffold when\nwhitelisted blocks are held.");
         this.whitelistLimit = (LimitValue)LimitValue.create(this, "scaffold-allowedblocks", "Block Whitelist", LimitValue.ALLOW_LIST_COLOR, new ItemLimitData("blocks")).setDescription("Scaffold will not function unless you are currently holding an item whitelisted here");
         this.rotationClaim = SharedModuleControlClaims.rotation;
-        this.mode = ForgeVersion.MC_1_7_10.L() ? ModeValue.create((Object)this, "Mode", "Legit - Automatically shifts at edge of block when backwards (fastbridge/ninja/eagle)\nGodBridge - Places while walking at full speed diagonally without needing to shift\n", (ModeSelection)this.legitMode.getSelectionValue(), this.legitMode.getSelectionValue(), this.godBridgeMode.getSelectionValue()) : ModeValue.create((Object)this, "Mode", "Legit - Automatically shifts at edge of block when backwards (fastbridge/ninja/eagle)\nGodBridge - Places while walking at full speed diagonally without needing to shift\nTellyBridge - Places blocks behind you while jumping (tellybridging may be prevented on some servers, even if done legitimately)\n", (ModeSelection)this.legitMode.getSelectionValue(), this.legitMode.getSelectionValue(), this.godBridgeMode.getSelectionValue(), this.tellyBridgeMode.getSelectionValue());
+        boolean showGodBridge2 = ForgeVersion.MC_1_8_9.H();
+        String modeDescription = "Legit - Automatically shifts at edge of block when backwards (fastbridge/ninja/eagle)\nGodBridge - Places while walking at full speed diagonally without needing to shift\n";
+        if (showGodBridge2) {
+            modeDescription = modeDescription + "GodBridge2 - GodBridge with automatic jump every 7-8 blocks (low versions)\n";
+        }
+        if (!ForgeVersion.MC_1_7_10.L()) {
+            modeDescription = modeDescription + "TellyBridge - Places blocks behind you while jumping (tellybridging may be prevented on some servers, even if done legitimately)\n";
+        }
+        if (ForgeVersion.MC_1_7_10.L()) {
+            if (showGodBridge2) {
+                this.mode = ModeValue.create((Object)this, "Mode", modeDescription, (ModeSelection)this.legitMode.getSelectionValue(), this.legitMode.getSelectionValue(), this.godBridgeMode.getSelectionValue(), this.godBridge2Mode.getSelectionValue());
+            } else {
+                this.mode = ModeValue.create((Object)this, "Mode", modeDescription, (ModeSelection)this.legitMode.getSelectionValue(), this.legitMode.getSelectionValue(), this.godBridgeMode.getSelectionValue());
+            }
+        } else if (showGodBridge2) {
+            this.mode = ModeValue.create((Object)this, "Mode", modeDescription, (ModeSelection)this.legitMode.getSelectionValue(), this.legitMode.getSelectionValue(), this.godBridgeMode.getSelectionValue(), this.godBridge2Mode.getSelectionValue(), this.tellyBridgeMode.getSelectionValue());
+        } else {
+            this.mode = ModeValue.create((Object)this, "Mode", modeDescription, (ModeSelection)this.legitMode.getSelectionValue(), this.legitMode.getSelectionValue(), this.godBridgeMode.getSelectionValue(), this.tellyBridgeMode.getSelectionValue());
+        }
         this.pitchCheckToggle.addDependentValues(this.pitchValue);
         this.blacklistToggle.addDependentValues(this.blacklistLimit);
         this.whitelistToggle.addDependentValues(this.whitelistLimit);
@@ -425,7 +445,11 @@ extends Mod {
     }
 
     public boolean canActivate() {
-        return ((ModeSelection)this.mode.getValue()).equals(this.tellyBridgeMode.getSelectionValue()) || ((ModeSelection)this.mode.getValue()).equals(this.godBridgeMode.getSelectionValue()) || this.whitelistToggle.getEffectiveValue() == false || this.whitelistLimit.matchesOrEmpty(Minecraft.thePlayer().B$src$Lgg_vape_wrapper_impl_ItemStack_$impdvt());
+        return ((ModeSelection)this.mode.getValue()).equals(this.tellyBridgeMode.getSelectionValue())
+                || ((ModeSelection)this.mode.getValue()).equals(this.godBridgeMode.getSelectionValue())
+                || ((ModeSelection)this.mode.getValue()).equals(this.godBridge2Mode.getSelectionValue())
+                || this.whitelistToggle.getEffectiveValue() == false
+                || this.whitelistLimit.matchesOrEmpty(Minecraft.thePlayer().B$src$Lgg_vape_wrapper_impl_ItemStack_$impdvt());
 }
     public void cancelMovementTask() {
         if (PlayerMovementTaskManager.INSTANCE.getActiveTask() != null) {
@@ -487,7 +511,9 @@ extends Mod {
         int inventorySection = 2;
         if (((ModeSelection)this.mode.getValue()).equals(this.legitMode.getSelectionValue())) {
             inventorySection = 0;
-        } else if (((ModeSelection)this.mode.getValue()).equals(this.godBridgeMode.getSelectionValue()) || ((ModeSelection)this.mode.getValue()).equals(this.tellyBridgeMode.getSelectionValue())) {
+        } else if (((ModeSelection)this.mode.getValue()).equals(this.godBridgeMode.getSelectionValue())
+                || ((ModeSelection)this.mode.getValue()).equals(this.godBridge2Mode.getSelectionValue())
+                || ((ModeSelection)this.mode.getValue()).equals(this.tellyBridgeMode.getSelectionValue())) {
             inventorySection = 1;
         }
         int blockCount = this.countBlocks(inventorySection, true);

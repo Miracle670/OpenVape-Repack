@@ -66,6 +66,14 @@ extends SubModule<Scaffold> {
     private ScaffoldEdgeSneakHelper edgeSneakHelper;
     private final Scaffold scaffold = (Scaffold)this.getParent();
     private double[] placePos;
+    private final boolean autoJumpEnabled;
+    private KeyBinding jumpKey;
+    private int autoJumpBlocksPlaced;
+    private int autoJumpNextThreshold = 7;
+    private int autoJumpHeldTicks;
+    private int autoJumpLastDirection;
+    private int autoJumpLastCellX = Integer.MIN_VALUE;
+    private int autoJumpLastCellZ = Integer.MIN_VALUE;
 
     private boolean isNextBlockEmpty(EntityPlayerSP player) {
         double sampleX = player.z();
@@ -352,6 +360,10 @@ extends SubModule<Scaffold> {
 
     private boolean isAtEdge(EntityPlayerSP player, int direction) {
         AxisAlignedBB boundingBox;
+        if (this.autoJumpEnabled && direction > 0 && direction < 5) {
+            double placementY = this.scaffold.getPlacementY(player);
+            return this.scaffold.isAirBlockAt(MathUtil.floor(player.z()), placementY, MathUtil.floor(player.h()));
+        }
         if (direction > 4) {
             double sampleX = player.z();
             double sampleZ = player.h();
@@ -610,6 +622,7 @@ extends SubModule<Scaffold> {
         }
         SharedModuleControlClaims.movementInput.lock();
         SharedModuleControlClaims.rightClickUse.blockUse();
+        this.updateAutoJump(player);
         if (this.shouldReleaseControl(player)) {
             this.scaffold.releaseRotation();
             this.edgeSneakHelper.onEnable();
@@ -620,7 +633,9 @@ extends SubModule<Scaffold> {
         if (this.handleRotationAndTask()) {
             return;
         }
-        if (this.handleDirectionSwitch(player)) {
+        boolean directionSwitched = this.autoJumpEnabled
+                ? this.handleFastDirectionSwitch(player) : this.handleDirectionSwitch(player);
+        if (directionSwitched) {
             return;
         }
         if (this.recoverIfStuck(player)) {
@@ -637,7 +652,12 @@ extends SubModule<Scaffold> {
     }
 
     public BlatantScaffoldMode(Mod parent, String name) {
+        this(parent, name, false);
+    }
+
+    public BlatantScaffoldMode(Mod parent, String name, boolean autoJumpEnabled) {
         super(parent, name);
+        this.autoJumpEnabled = autoJumpEnabled;
         this.edgeSneakHelper = new ScaffoldEdgeSneakHelper((Mod)this.getParent(), "legit");
         this.moveTimer = new TimerUtil();
         this.switchTimer = new TimerUtil();
@@ -646,7 +666,111 @@ extends SubModule<Scaffold> {
         this.backwardKey = Minecraft.gameSettings().s();
         this.rightKey = Minecraft.gameSettings().g$src$Lgg_vape_wrapper_impl_KeyBinding_$qqn5n3();
         this.leftKey = Minecraft.gameSettings().x$src$Lgg_vape_wrapper_impl_KeyBinding_$1cf7isg();
+        if (autoJumpEnabled) {
+            this.jumpKey = Minecraft.gameSettings().O();
+        }
         this.addValue(this.activationBlocks);
+    }
+
+    private void resetAutoJumpState(EntityPlayerSP player) {
+        if (this.jumpKey != null && this.autoJumpHeldTicks > 0) {
+            MovementInputHelper.setKeyPressed(this.jumpKey, false);
+        }
+        this.autoJumpHeldTicks = 0;
+        this.autoJumpBlocksPlaced = 0;
+        this.autoJumpLastDirection = 0;
+        this.autoJumpNextThreshold = 7 + (Math.random() < 0.5 ? 0 : 1);
+        if (player != null && !player.isNull()) {
+            this.autoJumpLastCellX = MathUtil.floor(player.z());
+            this.autoJumpLastCellZ = MathUtil.floor(player.h());
+        }
+    }
+
+    private void updateAutoJump(EntityPlayerSP player) {
+        if (!this.autoJumpEnabled) {
+            return;
+        }
+        if (this.autoJumpHeldTicks > 0) {
+            --this.autoJumpHeldTicks;
+            if (this.autoJumpHeldTicks == 0 && this.jumpKey != null) {
+                MovementInputHelper.setKeyPressed(this.jumpKey, false);
+            }
+        }
+        if (this.activationPending || this.direction == 0) {
+            this.autoJumpBlocksPlaced = 0;
+            this.autoJumpLastDirection = 0;
+            return;
+        }
+        int cellX = MathUtil.floor(player.z());
+        int cellZ = MathUtil.floor(player.h());
+        if (this.autoJumpLastDirection != this.direction) {
+            this.autoJumpLastDirection = this.direction;
+            this.autoJumpLastCellX = cellX;
+            this.autoJumpLastCellZ = cellZ;
+            this.autoJumpBlocksPlaced = 0;
+            return;
+        }
+        int advanced;
+        if (this.direction < 5) {
+            advanced = Math.max(Math.abs(cellX - this.autoJumpLastCellX),
+                    Math.abs(cellZ - this.autoJumpLastCellZ));
+        } else if (this.direction == 6 || this.direction == 8) {
+            advanced = Math.abs(cellX - this.autoJumpLastCellX);
+        } else {
+            advanced = Math.abs(cellZ - this.autoJumpLastCellZ);
+        }
+        this.autoJumpLastCellX = cellX;
+        this.autoJumpLastCellZ = cellZ;
+        if (this.direction < 5) {
+            // 斜神桥仅持续放置，不主动跳跃
+            this.autoJumpBlocksPlaced = 0;
+            return;
+        }
+        if (advanced > 0) {
+            this.autoJumpBlocksPlaced += advanced;
+        }
+        if (this.autoJumpBlocksPlaced >= this.autoJumpNextThreshold && player.b$src$Z$fqlxe4()) {
+            this.autoJumpBlocksPlaced = 0;
+            this.autoJumpNextThreshold = 7 + (Math.random() < 0.5 ? 0 : 1);
+            if (this.jumpKey != null) {
+                MovementInputHelper.setKeyPressed(this.jumpKey, true);
+                this.autoJumpHeldTicks = 1;
+            }
+        }
+    }
+
+    private boolean handleFastDirectionSwitch(EntityPlayerSP player) {
+        if (this.direction == 0) {
+            return false;
+        }
+        boolean leftPressed = ClientSettings.isPhysicalKeyDown(this.leftKey);
+        boolean rightPressed = ClientSettings.isPhysicalKeyDown(this.rightKey);
+        boolean leftEdge = leftPressed && !this.prevLeftDown;
+        boolean rightEdge = rightPressed && !this.prevRightDown;
+        this.prevLeftDown = leftPressed;
+        this.prevRightDown = rightPressed;
+        if (!leftEdge && !rightEdge) {
+            return false;
+        }
+        int newDirection = this.rotateDirection(this.direction, leftEdge ? 1 : -1);
+        boolean newReversed = this.shouldReverse(newDirection);
+        double[] playerBlock = new double[]{
+                MathUtil.floor(player.z()), this.scaffold.getPlacementY(player), MathUtil.floor(player.h())};
+        this.direction = newDirection;
+        this.reversed = newReversed;
+        this.pendingDirection = newDirection;
+        this.pendingReversed = newReversed;
+        this.targetPos = this.computePlacementPoint(
+                new double[]{playerBlock[0], playerBlock[2]}, newDirection, newReversed);
+        this.movementTask = null;
+        this.switching = false;
+        this.rotationPending = false;
+        this.keyIdle = true;
+        this.moveTimer.reset();
+        this.switchTimer.reset();
+        this.updateRotation(player);
+        this.updateBridgeInput(player);
+        return false;
     }
 
     private void resetState() {
@@ -665,6 +789,9 @@ extends SubModule<Scaffold> {
         this.heldBlock = null;
         this.pendingReversed = false;
         this.keyIdle = true;
+        if (this.autoJumpEnabled) {
+            this.resetAutoJumpState(Minecraft.thePlayer());
+        }
         SharedModuleControlClaims.movementInput.unlock();
         SharedModuleControlClaims.rightClickUse.clearClaimed();
     }

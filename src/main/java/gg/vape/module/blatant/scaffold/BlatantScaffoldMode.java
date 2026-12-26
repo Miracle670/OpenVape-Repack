@@ -74,6 +74,7 @@ extends SubModule<Scaffold> {
     private int autoJumpLastDirection;
     private int autoJumpLastCellX = Integer.MIN_VALUE;
     private int autoJumpLastCellZ = Integer.MIN_VALUE;
+    private boolean autoJumpWasOnGround = true;
 
     private boolean isNextBlockEmpty(EntityPlayerSP player) {
         double sampleX = player.z();
@@ -360,10 +361,6 @@ extends SubModule<Scaffold> {
 
     private boolean isAtEdge(EntityPlayerSP player, int direction) {
         AxisAlignedBB boundingBox;
-        if (this.autoJumpEnabled && direction > 0 && direction < 5) {
-            double placementY = this.scaffold.getPlacementY(player);
-            return this.scaffold.isAirBlockAt(MathUtil.floor(player.z()), placementY, MathUtil.floor(player.h()));
-        }
         if (direction > 4) {
             double sampleX = player.z();
             double sampleZ = player.h();
@@ -633,9 +630,7 @@ extends SubModule<Scaffold> {
         if (this.handleRotationAndTask()) {
             return;
         }
-        boolean directionSwitched = this.autoJumpEnabled
-                ? this.handleFastDirectionSwitch(player) : this.handleDirectionSwitch(player);
-        if (directionSwitched) {
+        if (this.handleDirectionSwitch(player)) {
             return;
         }
         if (this.recoverIfStuck(player)) {
@@ -680,6 +675,7 @@ extends SubModule<Scaffold> {
         this.autoJumpBlocksPlaced = 0;
         this.autoJumpLastDirection = 0;
         this.autoJumpNextThreshold = 7 + (Math.random() < 0.5 ? 0 : 1);
+        this.autoJumpWasOnGround = true;
         if (player != null && !player.isNull()) {
             this.autoJumpLastCellX = MathUtil.floor(player.z());
             this.autoJumpLastCellZ = MathUtil.floor(player.h());
@@ -699,37 +695,56 @@ extends SubModule<Scaffold> {
         if (this.activationPending || this.direction == 0) {
             this.autoJumpBlocksPlaced = 0;
             this.autoJumpLastDirection = 0;
+            this.autoJumpWasOnGround = true;
             return;
         }
         int cellX = MathUtil.floor(player.z());
         int cellZ = MathUtil.floor(player.h());
+        boolean onGround = player.b$src$Z$fqlxe4();
         if (this.autoJumpLastDirection != this.direction) {
             this.autoJumpLastDirection = this.direction;
             this.autoJumpLastCellX = cellX;
             this.autoJumpLastCellZ = cellZ;
             this.autoJumpBlocksPlaced = 0;
+            this.autoJumpWasOnGround = onGround;
+            return;
+        }
+        if (this.direction < 5) {
+            // 斜神桥仅持续放置，不主动跳跃
+            this.autoJumpBlocksPlaced = 0;
+            this.autoJumpLastCellX = cellX;
+            this.autoJumpLastCellZ = cellZ;
+            this.autoJumpWasOnGround = onGround;
+            return;
+        }
+        if (!onGround) {
+            // 玩家在计数期间主动跳跃（或离地）：重新计数
+            this.autoJumpBlocksPlaced = 0;
+            this.autoJumpNextThreshold = 7 + (Math.random() < 0.5 ? 0 : 1);
+            this.autoJumpLastCellX = cellX;
+            this.autoJumpLastCellZ = cellZ;
+            this.autoJumpWasOnGround = false;
+            return;
+        }
+        if (!this.autoJumpWasOnGround) {
+            // 刚落地：从落地点重新开始计数
+            this.autoJumpWasOnGround = true;
+            this.autoJumpLastCellX = cellX;
+            this.autoJumpLastCellZ = cellZ;
             return;
         }
         int advanced;
-        if (this.direction < 5) {
-            advanced = Math.max(Math.abs(cellX - this.autoJumpLastCellX),
-                    Math.abs(cellZ - this.autoJumpLastCellZ));
-        } else if (this.direction == 6 || this.direction == 8) {
+        if (this.direction == 6 || this.direction == 8) {
             advanced = Math.abs(cellX - this.autoJumpLastCellX);
         } else {
             advanced = Math.abs(cellZ - this.autoJumpLastCellZ);
         }
         this.autoJumpLastCellX = cellX;
         this.autoJumpLastCellZ = cellZ;
-        if (this.direction < 5) {
-            // 斜神桥仅持续放置，不主动跳跃
-            this.autoJumpBlocksPlaced = 0;
-            return;
-        }
         if (advanced > 0) {
             this.autoJumpBlocksPlaced += advanced;
         }
-        if (this.autoJumpBlocksPlaced >= this.autoJumpNextThreshold && player.b$src$Z$fqlxe4()) {
+        if (this.autoJumpBlocksPlaced >= this.autoJumpNextThreshold) {
             this.autoJumpBlocksPlaced = 0;
             this.autoJumpNextThreshold = 7 + (Math.random() < 0.5 ? 0 : 1);
             if (this.jumpKey != null) {
@@ -737,40 +752,6 @@ extends SubModule<Scaffold> {
                 this.autoJumpHeldTicks = 1;
             }
         }
-    }
-
-    private boolean handleFastDirectionSwitch(EntityPlayerSP player) {
-        if (this.direction == 0) {
-            return false;
-        }
-        boolean leftPressed = ClientSettings.isPhysicalKeyDown(this.leftKey);
-        boolean rightPressed = ClientSettings.isPhysicalKeyDown(this.rightKey);
-        boolean leftEdge = leftPressed && !this.prevLeftDown;
-        boolean rightEdge = rightPressed && !this.prevRightDown;
-        this.prevLeftDown = leftPressed;
-        this.prevRightDown = rightPressed;
-        if (!leftEdge && !rightEdge) {
-            return false;
-        }
-        int newDirection = this.rotateDirection(this.direction, leftEdge ? 1 : -1);
-        boolean newReversed = this.shouldReverse(newDirection);
-        double[] playerBlock = new double[]{
-                MathUtil.floor(player.z()), this.scaffold.getPlacementY(player), MathUtil.floor(player.h())};
-        this.direction = newDirection;
-        this.reversed = newReversed;
-        this.pendingDirection = newDirection;
-        this.pendingReversed = newReversed;
-        this.targetPos = this.computePlacementPoint(
-                new double[]{playerBlock[0], playerBlock[2]}, newDirection, newReversed);
-        this.movementTask = null;
-        this.switching = false;
-        this.rotationPending = false;
-        this.keyIdle = true;
-        this.moveTimer.reset();
-        this.switchTimer.reset();
-        this.updateRotation(player);
-        this.updateBridgeInput(player);
-        return false;
     }
 
     private void resetState() {

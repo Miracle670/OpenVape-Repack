@@ -333,7 +333,7 @@ extends Mod {
         boolean showGodBridge2 = ForgeVersion.MC_1_8_9.B();
         String modeDescription = "Legit - Automatically shifts at edge of block when backwards (fastbridge/ninja/eagle)\nGodBridge - Places while walking at full speed diagonally without needing to shift\n";
         if (showGodBridge2) {
-            modeDescription = modeDescription + "GodBridge2 - GodBridge with automatic jump every 7-8 blocks (low versions)\n";
+            modeDescription = modeDescription + "GodBridge2 - The new scaffold mode from VapeV4.23.\n";
         }
         if (!ForgeVersion.MC_1_7_10.L()) {
             modeDescription = modeDescription + "TellyBridge - Places blocks behind you while jumping (tellybridging may be prevented on some servers, even if done legitimately)\n";

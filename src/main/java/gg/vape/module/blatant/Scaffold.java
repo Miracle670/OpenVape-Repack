@@ -330,7 +330,7 @@ extends Mod {
         this.whitelistToggle = BooleanValue.create(this, "Whitelist", false, "Only activates scaffold when\nwhitelisted blocks are held.");
         this.whitelistLimit = (LimitValue)LimitValue.create(this, "scaffold-allowedblocks", "Block Whitelist", LimitValue.ALLOW_LIST_COLOR, new ItemLimitData("blocks")).setDescription("Scaffold will not function unless you are currently holding an item whitelisted here");
         this.rotationClaim = SharedModuleControlClaims.rotation;
-        boolean showGodBridge2 = ForgeVersion.MC_1_8_9.H();
+        boolean showGodBridge2 = ForgeVersion.MC_1_8_9.B();
         String modeDescription = "Legit - Automatically shifts at edge of block when backwards (fastbridge/ninja/eagle)\nGodBridge - Places while walking at full speed diagonally without needing to shift\n";
         if (showGodBridge2) {
             modeDescription = modeDescription + "GodBridge2 - GodBridge with automatic jump every 7-8 blocks (low versions)\n";

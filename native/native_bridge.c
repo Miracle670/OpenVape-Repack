@@ -35,6 +35,9 @@ static jmethodID g_bridge_om = NULL;
 static jmethodID g_bridge_wh = NULL;
 static volatile LONG g_windows_display_registered = 0;
 static volatile LONG g_lwjgl3_window_registered = 0;
+static volatile LONG g_lwjgl3_retry_started = 0;
+static volatile LONG g_lwjgl3_retry_stop = 0;
+static HANDLE g_lwjgl3_retry_thread = NULL;
 static HWND g_lwjgl3_window = NULL;
 static WNDPROC g_lwjgl3_original_wndproc = NULL;
 
@@ -946,8 +949,14 @@ static BOOL is_lwjgl3_window(HWND window) {
     if (verbose) {
         vape_log(L"trs window: probe %p class=%ls", (void *)window, class_name);
     }
-    return wcscmp(class_name, L"GLFW30") == 0
-            || wcscmp(class_name, L"LWJGL3") == 0;
+    if (wcscmp(class_name, L"GLFW30") == 0
+            || wcscmp(class_name, L"LWJGL3") == 0) {
+        return TRUE;
+    }
+    if (wcscmp(class_name, L"SDL_app") == 0) {
+        return IsWindowVisible(window) != FALSE;
+    }
+    return FALSE;
 }
 
 static BOOL CALLBACK find_lwjgl3_window(HWND window, LPARAM result_pointer) {
@@ -1041,6 +1050,8 @@ static int window_fault_filter(EXCEPTION_POINTERS *info) {
  * （纯 C 无析构，只有少量栈缓冲），发生异常时的泄漏可忽略。
  */
 static void register_lwjgl3_window_inner(JNIEnv *env);
+static BOOL install_lwjgl3_window(JNIEnv *env, HWND window);
+static void start_lwjgl3_window_retry(void);
 
 #if defined(_MSC_VER)
 
@@ -1130,7 +1141,6 @@ static void register_lwjgl3_window(JNIEnv *env) {
 
 static void register_lwjgl3_window_inner(JNIEnv *env) {
     HWND window;
-    WNDPROC original;
     BOOL foreground_is_lwjgl3;
     vape_log(L"trs window: begin");
     resolve_window_imports();
@@ -1174,7 +1184,19 @@ static void register_lwjgl3_window_inner(JNIEnv *env) {
     }
     if (window == NULL) {
         vape_log(L"trs step 23: LWJGL3 window was not found");
+        start_lwjgl3_window_retry();
         return;
+    }
+    install_lwjgl3_window(env, window);
+}
+
+static BOOL install_lwjgl3_window(JNIEnv *env, HWND window) {
+    WNDPROC original;
+    if (window == NULL || !IsWindow(window)) {
+        return FALSE;
+    }
+    if (InterlockedCompareExchange(&g_lwjgl3_window_registered, 0, 0) != 0) {
+        return TRUE;
     }
     vape_log(L"trs window: subclassing %p", (void *)window);
     SetLastError(ERROR_SUCCESS);
@@ -1186,12 +1208,12 @@ static void register_lwjgl3_window_inner(JNIEnv *env) {
             (void *)original, GetLastError());
     if (original == NULL && GetLastError() != ERROR_SUCCESS) {
         vape_log(L"failed to subclass LWJGL3 window: %lu", GetLastError());
-        return;
+        return FALSE;
     }
     g_lwjgl3_window = window;
     g_lwjgl3_original_wndproc = original;
     InterlockedExchange(&g_lwjgl3_window_registered, 1);
-    if (g_bridge_class != NULL && g_bridge_wh != NULL) {
+    if (env != NULL && g_bridge_class != NULL && g_bridge_wh != NULL) {
         (*env)->CallStaticVoidMethod(env, g_bridge_class, g_bridge_wh,
                 (jlong)(uintptr_t)window);
         if ((*env)->ExceptionCheck(env)) {
@@ -1199,6 +1221,60 @@ static void register_lwjgl3_window_inner(JNIEnv *env) {
         }
     }
     vape_log(L"subclassed LWJGL3 window for input notifications");
+    return TRUE;
+}
+
+#define LWJGL3_WINDOW_RETRY_INTERVAL_MS 250
+#define LWJGL3_WINDOW_RETRY_ATTEMPTS 600
+
+static DWORD WINAPI lwjgl3_window_retry_thread(LPVOID parameter) {
+    int attempt;
+    (void)parameter;
+    vape_log(L"trs window: retry thread started");
+    for (attempt = 0; attempt < LWJGL3_WINDOW_RETRY_ATTEMPTS; ++attempt) {
+        HWND window = NULL;
+        if (InterlockedCompareExchange(&g_lwjgl3_window_registered, 0, 0) != 0
+                || InterlockedCompareExchange(&g_lwjgl3_retry_stop, 0, 0) != 0) {
+            break;
+        }
+        if (g_window_enum_windows != NULL) {
+            g_window_enum_windows(find_lwjgl3_window, (LPARAM)(uintptr_t)&window);
+        } else {
+            EnumWindows(find_lwjgl3_window, (LPARAM)(uintptr_t)&window);
+        }
+        if (window != NULL) {
+            BOOL attached = FALSE;
+            JNIEnv *env = get_callback_env(&attached);
+            if (env != NULL) {
+                vape_log(L"trs window: found on retry attempt %d", attempt + 1);
+                install_lwjgl3_window(env, window);
+            }
+            if (attached && env != NULL && g_vm != NULL) {
+                (*g_vm)->DetachCurrentThread(g_vm);
+            }
+            if (InterlockedCompareExchange(&g_lwjgl3_window_registered, 0, 0) != 0) {
+                break;
+            }
+        }
+        Sleep(LWJGL3_WINDOW_RETRY_INTERVAL_MS);
+    }
+    if (InterlockedCompareExchange(&g_lwjgl3_window_registered, 0, 0) == 0) {
+        vape_log(L"trs window: retry finished without a window");
+    }
+    return 0;
+}
+
+static void start_lwjgl3_window_retry(void) {
+    if (InterlockedCompareExchange(&g_lwjgl3_retry_started, 1, 0) != 0) {
+        return;
+    }
+    InterlockedExchange(&g_lwjgl3_retry_stop, 0);
+    g_lwjgl3_retry_thread = CreateThread(NULL, 0, lwjgl3_window_retry_thread,
+            NULL, 0, NULL);
+    if (g_lwjgl3_retry_thread == NULL) {
+        vape_log(L"trs window: failed to start retry thread: %lu", GetLastError());
+        InterlockedExchange(&g_lwjgl3_retry_started, 0);
+    }
 }
 
 static void JNICALL native_trs(JNIEnv *env, jclass bridge, jint step) {
@@ -1668,6 +1744,13 @@ void vape_release_native_bridge(JNIEnv *env) {
     }
     clear_persisted_classes(env);
     InterlockedExchange(&g_retain_class_transforms, 0);
+    InterlockedExchange(&g_lwjgl3_retry_stop, 1);
+    if (g_lwjgl3_retry_thread != NULL) {
+        WaitForSingleObject(g_lwjgl3_retry_thread, 5000);
+        CloseHandle(g_lwjgl3_retry_thread);
+        g_lwjgl3_retry_thread = NULL;
+    }
+    InterlockedExchange(&g_lwjgl3_retry_started, 0);
     if (g_lwjgl3_window != NULL && g_lwjgl3_original_wndproc != NULL
             && IsWindow(g_lwjgl3_window)) {
         SetWindowLongPtrW(g_lwjgl3_window, GWLP_WNDPROC,

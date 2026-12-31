@@ -698,7 +698,7 @@ extends Mod {
     }
 
     public boolean isRightTool(Block block, ItemStack itemStack) {
-        if (block.H().isToolNotRequired()) {
+        if (ForgeVersion.MC_1_20_1.d() || block.H().isToolNotRequired()) {
             return true;
         }
         return true;

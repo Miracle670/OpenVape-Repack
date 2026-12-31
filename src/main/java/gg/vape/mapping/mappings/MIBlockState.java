@@ -20,6 +20,9 @@ extends Mapping {
     private MappingMethod l;
     private MappingField B;
     private MappingMethod playerRelativeBlockHardnessMethod;
+    private MappingMethod liquidMethod;
+    private MappingMethod replaceableMethod;
+    private MappingMethod solidMethod;
 
     private Object t(Object object) {
         return this.X.invokeObject(object, new Object[0]);
@@ -34,10 +37,16 @@ extends Mapping {
     }
 
     public boolean e(Object object) {
+        if (ForgeVersion.MC_1_20_1.d() && ForgeVersion.MC_1_20_6.v()) {
+            return this.liquidMethod.invokeBoolean(object, new Object[0]);
+        }
         return this.o.getBoolean(object);
     }
 
     public boolean I(Object object) {
+        if (ForgeVersion.MC_1_20_1.d() && ForgeVersion.MC_1_20_6.v()) {
+            return this.solidMethod.invokeBoolean(object, new Object[0]);
+        }
         return this.B.getBoolean(object);
     }
 
@@ -47,6 +56,9 @@ extends Mapping {
     }
 
     public boolean d(Object object) {
+        if (ForgeVersion.MC_1_20_1.d() && ForgeVersion.MC_1_20_6.v()) {
+            return this.replaceableMethod.invokeBoolean(object, new Object[0]);
+        }
         return this.N.getBoolean(object);
     }
 
@@ -114,6 +126,20 @@ extends Mapping {
             Class clazz11 = MappedClasses.Fj;
             MIBlockState mIBlockState8 = this;
             this.X = this.registerInstanceMethodForOwner(clazz11, string8, bl8, clazz10, classArray4);
+            if (ForgeVersion.MC_1_20_1.d()) {
+                String blocksMotionName = "blocksMotion";
+                MIBlockState blocksMotionMappings = this;
+                this.l = blocksMotionMappings.Y(blocksMotionName, true, Boolean.TYPE, new Class[]{});
+                String liquidName = "liquid";
+                MIBlockState liquidMappings = this;
+                this.liquidMethod = liquidMappings.Y(liquidName, true, Boolean.TYPE, new Class[]{});
+                String replaceableName = "canBeReplaced";
+                MIBlockState replaceableMappings = this;
+                this.replaceableMethod = replaceableMappings.Y(replaceableName, true, Boolean.TYPE, new Class[]{});
+                String solidName = "isSolid";
+                MIBlockState solidMappings = this;
+                this.solidMethod = solidMappings.Y(solidName, true, Boolean.TYPE, new Class[]{});
+            }
         } else {
             Class[] classArray5 = new Class[]{};
             Class<ImmutableMap> clazz12 = ImmutableMap.class;

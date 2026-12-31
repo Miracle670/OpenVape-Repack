@@ -40,19 +40,35 @@ public class KeyBindingInputState {
     }
 
     public static void pressKeyBinding(KeyBinding keyBinding, boolean usePostMessage) {
+        KeyBindingInputState.setKeyBindingState(keyBinding, true, usePostMessage);
+    }
+
+    private static void setKeyBindingState(KeyBinding keyBinding, boolean pressed, boolean usePostMessage) {
+        if (keyBinding == null) {
+            return;
+        }
         int keyCode = ClientSettings.getPlatformKeyCode(keyBinding);
-        int mouseButtonThreshold = ForgeVersion.MC_1_21_4.d() ? 4 : 0;
-        if (keyCode > mouseButtonThreshold) {
-            ClientSettings.setPhysicalKeyState(keyBinding, true);
-        } else {
-            if (ForgeVersion.MC_1_21_4.v()) {
-                keyCode += 100;
+        if (ForgeVersion.MC_1_16_5.d()) {
+            // 1.16.5+ 使用 InputConstants 键值：鼠标按键为 0-4，键盘为 GLFW 键值（> 4）。
+            if (keyCode >= 0 && keyCode <= 4) {
+                KeyBindingInputState.dispatchMouseButtonMessage(keyCode, pressed, usePostMessage);
+                return;
             }
-            if (keyCode == 0) {
-                KeyBindingInputState.sendLeftButtonDown(usePostMessage);
-            } else {
-                KeyBindingInputState.sendRightButtonDown(usePostMessage);
+            if (keyCode > 4) {
+                ClientSettings.setPhysicalKeyState(keyBinding, pressed);
             }
+            return;
+        }
+        // 旧版本鼠标按键使用 -100 + button 编码，键盘按键使用正的转换后键码。
+        if (keyCode < 0) {
+            int mouseButton = keyCode + 100;
+            if (mouseButton >= 0 && mouseButton <= 4) {
+                KeyBindingInputState.dispatchMouseButtonMessage(mouseButton, pressed, usePostMessage);
+            }
+            return;
+        }
+        if (keyCode > 0) {
+            ClientSettings.setPhysicalKeyState(keyBinding, pressed);
         }
     }
 
@@ -123,20 +139,7 @@ public class KeyBindingInputState {
     }
 
     public static void releaseKeyBinding(KeyBinding keyBinding, boolean usePostMessage) {
-        int keyCode = ClientSettings.getPlatformKeyCode(keyBinding);
-        int mouseButtonThreshold = ForgeVersion.MC_1_21_4.d() ? 4 : 0;
-        if (keyCode > mouseButtonThreshold) {
-            ClientSettings.setPhysicalKeyState(keyBinding, false);
-        } else {
-            if (ForgeVersion.MC_1_21_4.v()) {
-                keyCode += 100;
-            }
-            if (keyCode == 0) {
-                KeyBindingInputState.sendLeftButtonUp(usePostMessage);
-            } else {
-                KeyBindingInputState.sendRightButtonUp(usePostMessage);
-            }
-        }
+        KeyBindingInputState.setKeyBindingState(keyBinding, false, usePostMessage);
     }
 
     public static boolean isMouseButtonDown(int button) {

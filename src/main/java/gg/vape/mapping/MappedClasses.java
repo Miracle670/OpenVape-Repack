@@ -1239,6 +1239,10 @@ public class MappedClasses {
             lp = MappedClasses.m("net/minecraft/client/renderer/MultiBufferSource");
             q6 = MappedClasses.m("net/minecraft/client/renderer/MultiBufferSource$BufferSource");
         }
+        if (ForgeVersion.MC_1_16_5.d()) {
+            uY = MappedClasses.m("net/minecraft/world/level/block/AirBlock");
+            lm = MappedClasses.m("net/minecraft/world/level/block/BaseFireBlock");
+        }
         if (ForgeVersion.MC_1_20_6.d()) {
             if (ForgeVersion.MC_1_21_10.v()) {
                 SESSION_TYPE = MappedClasses.m("net/minecraft/client/User$Type");

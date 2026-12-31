@@ -22,6 +22,8 @@ import gg.vape.wrapper.impl.ForgeVersion;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javassist.CannotCompileException;
 import javassist.CtBehavior;
+import javassist.CtClass;
+import javassist.CtMethod;
 import javassist.NotFoundException;
 
 public class EntityRendererEventMappingTask
@@ -66,7 +68,46 @@ extends JavassistMappingTask {
         String string = ForgeVersion.MC_1_17.d() ? "(IIF)V" : (ForgeVersion.MC_1_16_5.d() ? "()V" : "(IF)V");
         AtomicBoolean atomicBoolean = new AtomicBoolean(false);
         CtBehavior ctBehavior = this.F(Vape.INSTANCE.getMappings().RY.J);
+        if (ctBehavior == null) {
+            return;
+        }
         ctBehavior.instrument(new EventRender2DInjectionExprEditor(this, string, atomicBoolean));
+        if (!atomicBoolean.get()) {
+            this.scanSyntheticRender2DMethods(ctBehavior, string, atomicBoolean);
+        }
+    }
+
+    private void scanSyntheticRender2DMethods(CtBehavior ctBehavior, String string, AtomicBoolean atomicBoolean) {
+        try {
+            CtClass ctClass = ctBehavior.getDeclaringClass();
+            CtMethod[] ctMethods = ctClass.getDeclaredMethods();
+            String wrappedPrefix = ctBehavior.getName() + "$mixinextras$wrapped";
+            for (CtMethod ctMethod : ctMethods) {
+                if (!ctMethod.getName().startsWith(wrappedPrefix)) {
+                    continue;
+                }
+                AtomicBoolean scanHit = new AtomicBoolean(false);
+                try {
+                    ctMethod.instrument(new EventRender2DInjectionExprEditor(this, string, scanHit, false));
+                }
+                catch (Throwable throwable) {
+                    continue;
+                }
+                if (!scanHit.get()) {
+                    continue;
+                }
+                try {
+                    ctMethod.instrument(new EventRender2DInjectionExprEditor(this, string, atomicBoolean, true));
+                }
+                catch (Throwable throwable) {
+                    continue;
+                }
+                return;
+            }
+        }
+        catch (Throwable throwable) {
+            // Best-effort fallback for mods that wrap the render method through MixinExtras.
+        }
     }
 
     private Object lambda$create$0() throws CannotCompileException, NotFoundException {

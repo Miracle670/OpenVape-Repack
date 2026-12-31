@@ -24,6 +24,7 @@ import gg.vape.wrapper.impl.EnumWorldBlockLayer;
 import gg.vape.wrapper.impl.ForgeVersion;
 import gg.vape.wrapper.impl.Material;
 import gg.vape.wrapper.impl.Minecraft;
+import gg.vape.utils.BlockUtil;
 import gg.vape.wrapper.impl.World;
 import java.util.ArrayList;
 import java.util.List;
@@ -188,6 +189,9 @@ extends Mod {
         Block neighbor = world.getBlockByPos(x, y, z);
         if (neighbor == null || neighbor.isNull()) {
             return true;
+        }
+        if (ForgeVersion.MC_1_20_1.d()) {
+            return BlockUtil.u(neighbor) || !BlockUtil.e(neighbor);
         }
         Material material = neighbor.H();
         return material != null && (material.isReplaceable() || !material.blocksMovement());

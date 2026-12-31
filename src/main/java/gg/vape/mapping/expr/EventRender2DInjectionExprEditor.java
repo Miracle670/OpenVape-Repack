@@ -14,11 +14,17 @@ extends ExprEditor {
     final EntityRendererEventMappingTask N;
     final AtomicBoolean g;
     final String s;
+    private final boolean replace;
 
     public EventRender2DInjectionExprEditor(EntityRendererEventMappingTask entityRendererEventMappingTask, String string, AtomicBoolean atomicBoolean) {
+        this(entityRendererEventMappingTask, string, atomicBoolean, true);
+    }
+
+    public EventRender2DInjectionExprEditor(EntityRendererEventMappingTask entityRendererEventMappingTask, String string, AtomicBoolean atomicBoolean, boolean replace) {
         this.N = entityRendererEventMappingTask;
         this.s = string;
         this.g = atomicBoolean;
+        this.replace = replace;
     }
 
     private static CannotCompileException a(CannotCompileException cannotCompileException) {
@@ -33,10 +39,17 @@ extends ExprEditor {
         if (ForgeVersion.MC_1_7_10.L() && !methodCall.getMethodName().equals("glAlphaFunc")) {
             return;
         }
-        if (ForgeVersion.MC_1_7_10.Y() && ForgeVersion.MC_1_16_5.v() && !methodCall.getMethodName().equals(Vape.INSTANCE.getMappings().Dt.q.getResolvedName())) {
-            return;
+        if (ForgeVersion.MC_1_7_10.Y() && ForgeVersion.MC_1_16_5.v()) {
+            String expected = Vape.INSTANCE.getMappings().Dt.q.getResolvedName();
+            if (!methodCall.getMethodName().equals(expected)) {
+                return;
+            }
         }
         if (ForgeVersion.MC_1_16_5.d() && ForgeVersion.MC_1_17.v() && !methodCall.getMethodName().equals(Vape.INSTANCE.getMappings().f.v.getResolvedName())) {
+            return;
+        }
+        if (!this.replace) {
+            this.g.set(true);
             return;
         }
         methodCall.replace("{ $_ = $proceed($$); " + EventRender2D.class.getName() + "#create(); }");

@@ -85,7 +85,7 @@ extends Wrapper {
     }
 
     public boolean d(Material material) {
-        if (ForgeVersion.MC_1_20_6.d()) {
+        if (ForgeVersion.MC_1_20_1.d()) {
             return false;
         }
         if (ForgeVersion.MC_1_16_5.d()) {

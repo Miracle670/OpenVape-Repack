@@ -5,6 +5,7 @@ import gg.vape.module.blatant.invwalk.InvWalkKeyLayout;
 import gg.vape.utils.render.RenderBatchManager;
 import gg.vape.utils.render.RenderBatchShaderProgram;
 import gg.vape.utils.render.RenderMatrix4f;
+import gg.vape.wrapper.impl.ForgeVersion;
 import gg.vape.wrapper.impl.Minecraft;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
@@ -25,6 +26,7 @@ public class RenderBatchState {
     private int vertexArrayId;
     private int cubeIndexBufferId;
     private int previousFramebufferId;
+    private int previousReadFramebufferId;
     private int instanceCount;
     private int previousElementArrayBufferId;
     private static final int INSTANCE_FLOAT_COUNT;
@@ -51,7 +53,8 @@ public class RenderBatchState {
         GL20.glUseProgram((int)this.previousProgramId);
         GL15.glBindBuffer((int)34962, (int)this.previousArrayBufferId);
         GL15.glBindBuffer((int)34963, (int)this.previousElementArrayBufferId);
-        GL30.glBindFramebuffer((int)36160, (int)this.previousFramebufferId);
+        GL30.glBindFramebuffer((int)36009, (int)this.previousFramebufferId);
+        GL30.glBindFramebuffer((int)36008, (int)this.previousReadFramebufferId);
     }
 
     public void addInstance(float x, float y, float z, float red, float green, float blue, float alpha) {
@@ -77,8 +80,14 @@ public class RenderBatchState {
         if (shaderProgram == null) {
             return;
         }
-        GL11.glViewport(0, 0, Minecraft.J(), Minecraft.h());
+        boolean renderTargetPipeline = ForgeVersion.MC_26_1.d();
+        if (!renderTargetPipeline) {
+            GL11.glViewport(0, 0, Minecraft.J(), Minecraft.h());
+        }
         this.captureGlBindings();
+        if (renderTargetPipeline) {
+            this.bindWorldTargetFramebuffer();
+        }
         if (cullFaceEnabled = GL11.glIsEnabled((int)2884)) {
             GL11.glDisable((int)2884);
             GL30.glBindVertexArray((int)this.vertexArrayId);
@@ -199,12 +208,25 @@ public class RenderBatchState {
     }
 
 
+    private void bindWorldTargetFramebuffer() {
+        try {
+            int targetFramebufferId = RenderBatchManager.getInstance().getTargetFramebufferId();
+            if (targetFramebufferId != -1) {
+                GL30.glBindFramebuffer((int)36160, (int)targetFramebufferId);
+            }
+        }
+        catch (Throwable throwable) {
+            Vape.debugLog("RenderBatchState: failed to bind world framebuffer: " + throwable);
+        }
+    }
+
     private void captureGlBindings() {
         this.previousVertexArrayId = GL11.glGetInteger((int)34229);
         this.previousProgramId = GL11.glGetInteger((int)35725);
         this.previousArrayBufferId = GL11.glGetInteger((int)34964);
         this.previousElementArrayBufferId = GL11.glGetInteger((int)34965);
         this.previousFramebufferId = GL11.glGetInteger((int)36006);
+        this.previousReadFramebufferId = GL11.glGetInteger((int)36010);
     }
 }
 

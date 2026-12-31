@@ -32,7 +32,7 @@ public class BlockUtil {
     private static int[] cachedBedBlockIds = null;
 
     public static boolean b(Block block) {
-        if (ForgeVersion.MC_1_20_6.d()) {
+        if (ForgeVersion.MC_1_20_1.d()) {
             return block.a().g() && block.a().Y();
         }
         Material material = block.H();
@@ -88,7 +88,7 @@ public class BlockUtil {
     }
 
     public static boolean p(Block block) {
-        if (ForgeVersion.MC_1_20_6.d()) {
+        if (ForgeVersion.MC_1_20_1.d()) {
             return block.isInstance(MappedClasses.uY);
         }
         Material material = block.H();
@@ -96,7 +96,7 @@ public class BlockUtil {
     }
 
     public static boolean u(Block block) {
-        if (ForgeVersion.MC_1_20_6.d()) {
+        if (ForgeVersion.MC_1_20_1.d()) {
             return block.isInstance(MappedClasses.uY) || block.a().u();
         }
         Material material = block.H();
@@ -189,7 +189,7 @@ public class BlockUtil {
     }
 
     public static boolean C(Block block) {
-        if (ForgeVersion.MC_1_20_6.d()) {
+        if (ForgeVersion.MC_1_20_1.d()) {
             return block.a().x();
         }
         return block.H().isLiquid();
@@ -250,7 +250,7 @@ public class BlockUtil {
     }
 
     public static boolean J(Block block) {
-        if (ForgeVersion.MC_1_20_6.d()) {
+        if (ForgeVersion.MC_1_20_1.d()) {
             return BlockUtil.C(block) || BlockUtil.p(block);
         }
         Material material = block.H();
@@ -311,7 +311,7 @@ public class BlockUtil {
     }
 
     public static boolean e(Block block) {
-        if (ForgeVersion.MC_1_20_6.d()) {
+        if (ForgeVersion.MC_1_20_1.d()) {
             return block.a().Y();
         }
         return block.H().blocksMovement();

@@ -111,6 +111,8 @@ public class AutoMace extends Mod {
     private boolean dispatchingSyntheticAttack;
     private boolean weaponSwapActive;
     private boolean stunSlamFollowupPending;
+    private boolean stunSlamAxeSwingPending;
+    private int stunSlamAxeSwingTick = -1;
     private int originalSlot = -1;
     private int maceSlot = -1;
     private int targetId = -1;
@@ -210,8 +212,8 @@ public class AutoMace extends Mod {
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onPostAttack(EventPostAttack event) {
-        if (!this.weaponSwapActive || !this.stunSlamFollowupPending || event.getTarget().isNull()
-                || event.getTarget().S() != this.targetId) {
+        if (!this.weaponSwapActive || !this.stunSlamFollowupPending || this.stunSlamAxeSwingPending
+                || event.getTarget().isNull() || event.getTarget().S() != this.targetId) {
             return;
         }
         EntityPlayerSP player = Minecraft.thePlayer();
@@ -250,6 +252,28 @@ public class AutoMace extends Mod {
                 return;
             }
             if (!this.isCrosshairTarget(this.targetId)) {
+                this.abortWeaponSwap(player);
+                return;
+            }
+            if (this.stunSlamAxeSwingPending) {
+                if (!this.isHoldingAxe(player)) {
+                    this.abortWeaponSwap(player);
+                    return;
+                }
+                this.stunSlamAxeSwingPending = false;
+                this.stunSlamAxeSwingTick = player.l();
+                AttackKeyController.releaseAttackKey();
+                if (this.requestSyntheticAttack(true)) {
+                    this.releasePending = true;
+                } else {
+                    this.abortWeaponSwap(player);
+                }
+                return;
+            }
+            if (this.stunSlamAxeSwingTick >= 0) {
+                if (player.l() <= this.stunSlamAxeSwingTick + 3) {
+                    return;
+                }
                 this.abortWeaponSwap(player);
                 return;
             }
@@ -302,6 +326,8 @@ public class AutoMace extends Mod {
                 this.targetId = target.S();
                 this.weaponSwapActive = true;
                 this.stunSlamFollowupPending = true;
+                this.stunSlamAxeSwingPending = true;
+                this.stunSlamAxeSwingTick = -1;
                 this.weaponSwapTicks = 0;
                 return;
             }
@@ -325,6 +351,8 @@ public class AutoMace extends Mod {
         this.targetId = selectedTargetId;
         this.weaponSwapActive = true;
         this.stunSlamFollowupPending = true;
+        this.stunSlamAxeSwingPending = false;
+        this.stunSlamAxeSwingTick = -1;
         this.weaponSwapTicks = 0;
     }
 
@@ -335,6 +363,8 @@ public class AutoMace extends Mod {
             this.releasePending = this.requestSyntheticAttack(true);
         }
         this.stunSlamFollowupPending = false;
+        this.stunSlamAxeSwingPending = false;
+        this.stunSlamAxeSwingTick = -1;
         this.maceSlot = -1;
         this.originalAttackTick = -1;
         this.targetId = -1;
@@ -1291,6 +1321,8 @@ public class AutoMace extends Mod {
         this.weaponSwapActive = false;
         this.weaponSwapTicks = 0;
         this.stunSlamFollowupPending = false;
+        this.stunSlamAxeSwingPending = false;
+        this.stunSlamAxeSwingTick = -1;
         this.maceSlot = -1;
         this.originalAttackTick = -1;
         this.targetId = -1;
@@ -1323,6 +1355,8 @@ public class AutoMace extends Mod {
         this.originalSlot = -1;
         this.weaponSwapTicks = 0;
         this.stunSlamFollowupPending = false;
+        this.stunSlamAxeSwingPending = false;
+        this.stunSlamAxeSwingTick = -1;
         this.maceSlot = -1;
         this.originalAttackTick = -1;
         this.targetId = -1;

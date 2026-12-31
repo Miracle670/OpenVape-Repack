@@ -63,7 +63,7 @@ extends Wrapper {
     }
 
     public Material H() {
-        if (ForgeVersion.MC_1_20_6.d()) {
+        if (ForgeVersion.MC_1_20_1.d()) {
             return null;
         }
         if (ForgeVersion.MC_1_16_5.d()) {
